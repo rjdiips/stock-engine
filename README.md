@@ -43,6 +43,7 @@ are local and rebuildable; the test suite uses synthetic fixtures only.
 | `docs/DATA_NOTES.md`                | What the synced data contains, how it was validated, caveats    |
 | `docs/RESEARCH_LOG.md`              | Every experiment: hypothesis → config → result → verdict (M4+)  |
 | `docs/research/losingloonies.md`    | Research note on the LosingLoonies channel: ideas to reuse      |
+| `docs/research/losingloonies-code.md` | Code-level teardown of his backtests + replication blueprint   |
 | `configs/data.toml`                 | Data sync settings (universe, history start, indices, bhavcopy) |
 | `configs/universes/`                | Committed index-constituent snapshots                           |
 | `configs/data_events.toml`          | Human-reviewed large price moves (demergers etc.)               |

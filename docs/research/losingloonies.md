@@ -1,8 +1,13 @@
 # Research note — LosingLoonies (YouTube / GitHub / losingloonies.ca)
 
+> **Code-level companion:** [`losingloonies-code.md`](losingloonies-code.md) — teardown of the actual
+> implementation (public repos + public mirrors of his ML codebase) and the concrete replication
+> blueprint for this repo.
+
 _Researched 2026-12-28 from public sources only (five parallel reviews: public repos, public
-product-page README summaries, video descriptions, website). The ML / NLP / alt-data code is
-sponsor-only and was **not** accessed; only what the author publishes about it is summarised._
+product-page README summaries, video descriptions, website). The sponsor-only repos were **not**
+accessed; only what the author publishes about them is summarised (a later pass read his ML
+commits found in public mirrors — see the companion note)._
 
 **Channel:** [@LosingLoonies](https://www.youtube.com/@LosingLoonies) ("brain dead physics phd vs
 wallstreet") · **Site:** [losingloonies.ca](https://losingloonies.ca) · **Code:** GitHub
