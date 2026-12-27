@@ -1,0 +1,29 @@
+# Reviewed large-move events that explain otherwise suspicious price moves.
+#
+# `quant data check` flags any stock-day that moved more than 35% in total-return
+# terms. Yahoo Finance does not adjust prices for demergers/spin-offs, and our
+# calendar excludes one-source Muhurat sessions, so some moves look like crashes
+# or glitches. A human reviews each flag and records the explanation here;
+# annotated moves stay visible in the report but stop being warnings.
+#
+# Add an entry ONLY after verifying the event (news, exchange filing, NSE
+# bhavcopy, corporate-actions page). Never annotate a move just to silence a
+# warning.
+
+[[large_moves]]
+symbol = "ADANIENT"
+date = "2015-06-03"
+kind = "demerger"
+note = "Adani Enterprises demerged its ports, power and transmission undertakings (Adani Transmission listed in June 2015). The ex-date price drop is value moving to other listed entities, not a loss; Yahoo applies no demerger adjustment."
+
+[[large_moves]]
+symbol = "TMPV"
+date = "2019-10-29"
+kind = "verified_price_move"
+note = "Real rally in Tata Motors (Yahoo maps TMPV's history to the pre-2025 combined TATAMOTORS series). NSE bhavcopy confirms closes 126.85 (25-Oct-2019) -> 147.70 (27-Oct Muhurat session, excluded from our calendar) -> 172.45 (29-Oct-2019). No corporate-action adjustment is missing."
+
+[[large_moves]]
+symbol = "TMPV"
+date = "2025-10-14"
+kind = "demerger"
+note = "Tata Motors demerger record date: the PV+JLR business (TMPV) began trading around Rs 400 while shareholders also received CV-business shares. Yahoo maps TMPV's earlier history to the pre-demerger combined TATAMOTORS series, so pre-2025-10-14 bars are the old combined company."

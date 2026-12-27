@@ -1,7 +1,8 @@
-# Local data and outputs (rebuildable, never committed)
-data/
-runs/
-reports/
+# Local data and outputs (rebuildable, never committed).
+# Leading slash = repository root only, so src/quant/data/ is NOT ignored.
+/data/
+/runs/
+/reports/
 *.parquet
 *.feather
 

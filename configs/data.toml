@@ -1,0 +1,27 @@
+# Data synchronisation settings (Milestone 1).
+# All relative paths are resolved against the repository root.
+
+[history]
+# First date to download. Roughly 12 years covers several market regimes.
+start = "2015-01-01"
+
+[universe]
+name = "nifty50"
+file = "configs/universes/nifty50_2026-12-28.csv"
+as_of = "2026-12-28"
+# The file is a snapshot of NIFTY 50 members on `as_of`. Using it for earlier
+# dates is survivorship-biased (today's winners projected backwards). This is
+# deliberate for M1 and is replaced by a point-in-time universe in M4.
+survivorship_bias = true
+
+[indices]
+# Our name -> Yahoo Finance ticker. Both are price indices (dividends excluded).
+NIFTY50 = "^NSEI"
+NIFTY500 = "^CRSLDX"
+
+[bhavcopy]
+# Official NSE end-of-day files fetched for cross-checking the Yahoo data.
+# Only the most recent sessions are fetched by default: older files are
+# available (2020+, and the legacy format before that) but a full backfill is
+# a slow, polite-rate-limited job for a later milestone.
+lookback_sessions = 20

@@ -10,25 +10,47 @@ English.
 ## Progress
 
 - [x] **M0** — Design doc and repo skeleton
-- [ ] **M1** — Data foundation (download, store, check NSE daily data)
+- [x] **M1** — Data foundation (download, store, validate NSE daily data) — see
+  [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md) for what the data contains and its caveats
 - [ ] **M2** — Backtest engine, Indian cost model, portfolio accounting
 - [ ] **M3** — Metrics, reports, buy-and-hold benchmark
 - [ ] **M4** — First strategies and point-in-time universe
 - [ ] **M5** — Walk-forward testing and significance
-- [ ] **M6+** — Intraday, F&O shorting, paper trading (only if justified)
+- [ ] **M6+** — Intraday, F&O shorting, paper trading, alt data (only if justified)
+
+## Quick start
+
+Requires [`uv`](https://docs.astral.sh/uv/); Python 3.12 is pinned in `.python-version`.
+
+```powershell
+uv sync                    # create the environment and install dependencies
+uv run quant data sync     # download NSE data into data/ (gitignored, ~1 minute)
+uv run quant data check    # run 10 data-quality checks -> reports/data_quality.md
+uv run quant data info     # show what is stored
+uv run pytest              # offline test suite (71 tests, no network needed)
+```
+
+The first sync pulls ~12 years of daily bars for the 50 NIFTY 50 stocks, two indices, corporate
+actions, and the last 20 official NSE bhavcopy files for cross-checking. `data/` and `reports/`
+are local and rebuildable; the test suite uses synthetic fixtures only.
 
 ## Repository map
 
-| Path                  | What lives there                                                |
-| --------------------- | --------------------------------------------------------------- |
-| `docs/DESIGN.md`      | The design document (architecture, costs, research protocol)    |
-| `docs/GLOSSARY.md`    | Plain-English definitions of every term used in this repo       |
-| `docs/RESEARCH_LOG.md`| Every experiment: hypothesis → config → result → verdict        |
-| `src/quant/`          | Library code: data, engine, strategies, metrics, evaluation      |
-| `configs/`            | Cost tables, universes, experiment configs (TOML)                |
-| `tests/`              | Automated checks that the engine and data behave honestly        |
-| `notebooks/`          | Scratch exploration (never imported by library code)             |
-| `data/`, `runs/`, `reports/` | Local outputs, not committed to git                      |
+| Path                                | What lives there                                                |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `docs/DESIGN.md`                    | The design document (architecture, costs, research protocol)    |
+| `docs/GLOSSARY.md`                  | Plain-English definitions of every term used in this repo       |
+| `docs/DATA_NOTES.md`                | What the synced data contains, how it was validated, caveats    |
+| `docs/RESEARCH_LOG.md`              | Every experiment: hypothesis → config → result → verdict (M4+)  |
+| `docs/research/losingloonies.md`    | Research note on the LosingLoonies channel: ideas to reuse      |
+| `configs/data.toml`                 | Data sync settings (universe, history start, indices, bhavcopy) |
+| `configs/universes/`                | Committed index-constituent snapshots                           |
+| `configs/data_events.toml`          | Human-reviewed large price moves (demergers etc.)               |
+| `configs/costs/`                    | Indian cost tables (M2)                                         |
+| `src/quant/`                        | Library code: data, engine, strategies, metrics, evaluation     |
+| `tests/`                            | Offline tests: data layer now, engine invariants from M2        |
+| `notebooks/`                        | Scratch exploration (never imported by library code)            |
+| `data/`, `reports/`, `runs/`        | Local outputs, not committed to git                             |
 
 ## Ground rules
 
