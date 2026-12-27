@@ -326,6 +326,10 @@ two success counters are never incremented. Example of his "side experiment fold
   with the std and the backtest read a column name that was never written → std = 0 and the "confidence gate"
   always passed. `_v2.py` adds spike rejection (>30% daily), common-date intersection, a probability gate (also
   degenerate), a 100-run random baseline and an MP4.
+- **v4 (`088dfd1`, 2025-12-11, "Dr. Loonies") sits directly on `bf30d65`** (no intermediate commits): it touched
+  only `TrainingData/featuresPy/stockScrapper.py` (2 lines), added `run_forecast_v4.ipynb`, `run_backtest_v4.py`,
+  `test_ideas/classification/*`, `trade_summary_prob_strategy.csv` and a refreshed processed-data dump;
+  `processor.py` is unchanged from v1.
 - **`transcendae` (2078348, 2025-11-15)**: fixed the mean/std overwrite (in `forecast_improved.ipynb` only; the old
   notebook was left broken), added a bigger architecture (2×Conv1D(64)+BN, 2×LSTM(128→64), attention, Dense
   64/32/4, combined MSE + directional BCE), `ReduceLROnPlateau`, ModelCheckpoint, 50 MC samples, evaluation metrics
