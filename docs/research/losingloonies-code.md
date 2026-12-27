@@ -229,12 +229,13 @@ that commit.
 | Sentiment | `sentiment`, `num_articles`, `sentiment_change`; missing → 0 |
 | Market fear | `fear_greed` (level, ffill), `fear_greed_correlation` |
 
-- Version drift: V4 (`088dfd1`) had 39 features (final 41 minus the F&G pair), window 90, and a **1,000-ticker**
-  universe; the list was shrunk to 350 tickers by `7156a62` (348 with data), so V4 results are not comparable to
-  the final commit. `6cab3e7` added the F&G pair (41) but a `df["fear_greed"] = 50.0` overwrite bug wiped rows
-  until `7156a62` fixed it with ffill; `0b80a9c` temporarily added 10 `polit_*` columns (51 features) with a 1σ
-  threshold; `7156a62` excluded `polit_*` again (back to 41) and fixed date parsing (`format="mixed"`), log(0)
-  volume, zero-division guards, NaN→0 for `skew_5d`, inf handling.
+- Version drift (the universe keeps changing — never compare metrics across versions):
+  `26720b6` 200 tickers → `088dfd1` V4 1,000 tickers, 39 features, window 90 → `6cab3e7` V6 cut to **300
+  tickers** while adding the F&G pair (41; a `df["fear_greed"] = 50.0` overwrite bug wiped rows until `7156a62`
+  fixed it with ffill) → `1107c80` window 60 → `0b80a9c` temporarily added 10 `polit_*` columns (51 features)
+  with a 1σ threshold → `7156a62` excluded `polit_*` again (back to 41), widened to **350 tickers** (348 with
+  data at run time), and fixed date parsing (`format="mixed"`), log(0) volume, zero-division guards, NaN→0 for
+  `skew_5d`, inf handling.
 
 ### 4.3 Labels, dataset, splits (the leaks we must not copy)
 
