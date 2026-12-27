@@ -2,6 +2,9 @@
 
 **Status:** Draft v0.1 · **Date:** 2026-12-28 · **Market:** NSE cash equities (India)
 
+> New to the jargon? Every term used here is explained in plain English in
+> [`GLOSSARY.md`](GLOSSARY.md).
+
 ---
 
 ## 1. Purpose
@@ -271,6 +274,7 @@ stock-market/
 ├─ .gitignore
 ├─ docs/
 │  ├─ DESIGN.md              # this document
+│  ├─ GLOSSARY.md            # plain-English definitions of every term
 │  └─ RESEARCH_LOG.md        # every experiment: hypothesis → config → result → verdict
 ├─ configs/
 │  ├─ costs/nse_equity_2026-12.toml

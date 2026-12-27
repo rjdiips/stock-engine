@@ -3,7 +3,9 @@
 Personal research lab for testing systematic trading strategies on Indian equities (NSE).
 
 **New here? Start with [`docs/DESIGN.md`](docs/DESIGN.md).** It explains what we are building, the
-rules of the game, and the roadmap from empty repo to a paper-traded strategy.
+rules of the game, and the roadmap from empty repo to a paper-traded strategy. Keep
+[`docs/GLOSSARY.md`](docs/GLOSSARY.md) open next to it — every term is explained there in plain
+English.
 
 ## Progress
 
@@ -20,6 +22,7 @@ rules of the game, and the roadmap from empty repo to a paper-traded strategy.
 | Path                  | What lives there                                                |
 | --------------------- | --------------------------------------------------------------- |
 | `docs/DESIGN.md`      | The design document (architecture, costs, research protocol)    |
+| `docs/GLOSSARY.md`    | Plain-English definitions of every term used in this repo       |
 | `docs/RESEARCH_LOG.md`| Every experiment: hypothesis → config → result → verdict        |
 | `src/quant/`          | Library code: data, engine, strategies, metrics, evaluation      |
 | `configs/`            | Cost tables, universes, experiment configs (TOML)                |
