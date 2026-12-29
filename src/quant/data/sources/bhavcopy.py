@@ -22,7 +22,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -32,10 +31,10 @@ from quant.data.schema import TABLES, empty_table
 from quant.data.store import ParquetStore
 
 __all__ = [
+    "BHAVCOPY_URL",
     "BhavcopyError",
     "BhavcopyNotFound",
     "BhavcopySyncResult",
-    "BHAVCOPY_URL",
     "download_bhavcopy_text",
     "fetch_bhavcopy",
     "parse_bhavcopy_csv",
@@ -96,7 +95,7 @@ class BhavcopySyncResult:
     rows_written: int = 0
 
 
-def parse_bhavcopy_csv(text: str) -> pd.DataFrame:
+def parse_bhavcopy_csv(text: str, *, expected=None) -> pd.DataFrame:
     """Parse the text of one ``sec_bhavdata_full`` file into canonical rows.
 
     Handles the quirks of the real file: leading/trailing spaces in headers and
@@ -137,6 +136,8 @@ def parse_bhavcopy_csv(text: str) -> pd.DataFrame:
         )
     out["source"] = "nse_bhavcopy"
 
+    if expected is not None and not out["date"].eq(pd.Timestamp(expected)).all():
+        raise BhavcopyError(f"Archive date mismatch for {expected}")
     out = out.dropna(subset=["date"]).reset_index(drop=True)
     if out.empty:
         raise BhavcopyError("bhavcopy file has no rows with a valid date")
@@ -181,7 +182,8 @@ def fetch_bhavcopy(
     """Download and parse one session's bhavcopy."""
 
     return parse_bhavcopy_csv(
-        download_bhavcopy_text(session_date, http=http, timeout=timeout)
+        download_bhavcopy_text(session_date, http=http, timeout=timeout),
+        expected=session_date,
     )
 
 
@@ -252,7 +254,7 @@ def sync_bhavcopy(
             continue
 
         try:
-            frame = parse_bhavcopy_csv(text)
+            frame = parse_bhavcopy_csv(text, expected=session)
         except BhavcopyError as exc:
             result.failed_dates.append(day_str)
             if log is not None:
@@ -276,5 +278,5 @@ def sync_bhavcopy(
         combined = combined.drop_duplicates(subset=["symbol", "date"], keep="last")
         combined = combined.sort_values(["date", "symbol"]).reset_index(drop=True)
         store.write("bhavcopy_bars", combined)
-        result.rows_written = int(len(combined))
+        result.rows_written = len(combined)
     return result

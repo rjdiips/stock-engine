@@ -4,6 +4,10 @@ _Last sync: 2026-12-28 (data through the 2026-12-24 session). Rebuild with `quan
 validate with `quant data check`; the full quality report is written to `reports/data_quality.md`
 (gitignored)._
 
+These notes describe the original, survivorship-biased M1 store. M4 verified
+[14 additional exchange sessions](calendar_reconciliation.csv) and uses a
+[separate reconciled calendar and execution store](UNIVERSE.md) for historical strategies.
+
 ## 1. What the snapshot contains
 
 | Table | Rows | Notes |
@@ -39,7 +43,7 @@ bars, stock bars.
 
 - Excluded one-source dates (3): `2019-10-27` and `2020-11-14` (Muhurat trading, a one-hour
   evening/special session not present in either index series — immaterial for daily strategies and
-  intentionally excluded), and `2026-01-15` (phantom holiday bars).
+  excluded in M1 and restored in the M4 calendar audit), and `2026-01-15` (phantom holiday bars).
 - All remaining 2,955 dates are real sessions. Every session has bars for 100% of the symbols
   active at that time (`session_participation` check).
 
@@ -57,10 +61,36 @@ not match the requested session.
 
 ## 3. Price and adjustment conventions
 
-- `open/high/low/close` from Yahoo are **split-adjusted but not dividend-adjusted** (Yahoo's
-  convention). Use them for fills, cash and charges.
-- `adj_close` is adjusted for splits **and** dividends: a total-return series. Use it for signals
-  and returns (`DataPortal.bars(adjusted=True)` converts raw OHLC into this space).
+**M1.1 contract for M2**
+
+| Consumer | API | Units |
+| --- | --- | --- |
+| Broker, ledger, participation limits | `portal.bars(adjusted=False)` | OHLC and volume in the shares trading that day |
+| Signals and returns | `portal.bars(adjusted=True)` or `portal.close_panel()` | Total-return OHLC and split-adjusted volume in the last visible share units |
+| Ledger events | `portal.corporate_actions()` | Ex-date cash per share and new shares per old share |
+
+Parquet stores Yahoo split-adjusted OHLCV and vendor `adj_close` for validation. The portal
+multiplies stored OHLC and cash dividends by the product of splits strictly after their dates
+and divides volume by it. This reverses vendor adjustments. A 2-for-1 split turns 10 shares
+at ₹1,000 into 20 at ₹500. Apply the quantity change once. Both sides are worth ₹10,000.
+
+For signals, the portal rebuilds `adj_close` in both views from visible dividends. Each
+ex-date scales earlier prices by `1 - dividend / previous_close` in consistent split units.
+The anchor is the last available bar per symbol through the earlier of `end` and `as_of`.
+Requesting a shorter lookback with `start` preserves that anchor. Never book cash dividends
+on a portfolio already valued using total-return prices.
+
+Use an uncapped portal only for diagnostics. Capped portals restrict summaries and observed
+sessions, reject current instrument metadata and cannot move forward. This guards against
+accidental lookahead in the public API. It cannot recover original vendor vintages or remove
+the static universe bias. Historical syncs fetch through today to undo later splits before
+trimming to the requested end. Re-sync old truncated snapshots before using them for fills.
+
+The quality report checks downloaded symbols against instruments, configured indices and
+action counts against the sync manifest when available, and both sides of the NSE comparison
+by symbol and session for the configured series. A missing requested archive session fails.
+A deliberately skipped archive with no stored rows produces a warning.
+
 - Yahoo's `Dividends` and `Stock Splits` columns are also split-adjusted (verified: RELIANCE's 2015
   dividend of 2.476525 reconciles exactly with the adjustment-factor jump after its later 1:1
   splits/bonuses).

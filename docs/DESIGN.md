@@ -83,9 +83,9 @@ These are the real-world details that make an NSE backtest honest (or dishonest 
 
 ### 3.3 Cost model (parameters with effective dates, not constants)
 
-Rates below are a snapshot from broker/statutory schedules **accessed Dec 2026**. They change
-(NSE transaction charges were already revised in March 2026), so they live in a config file
-(`configs/costs/`) with a source URL per parameter.
+The [M2 engine guide](ENGINE.md) defines the implemented daily delivery assumptions.
+The table below gives indicative costs. Historical rates before March 2026 use a proxy.
+The [TOML schedule](../configs/costs/nse_delivery.toml) links the sources and controls fills.
 
 | Component                      | Equity delivery                     | Equity intraday                     | Notes                                          |
 | ------------------------------ | ----------------------------------- | ----------------------------------- | ---------------------------------------------- |
@@ -101,8 +101,8 @@ Rates below are a snapshot from broker/statutory schedules **accessed Dec 2026**
 **Worked example — delivery round trip of ₹1,00,000**, ₹0 brokerage:
 
 - Buy leg: STT ₹100 + stamp ₹15 + txn ₹3.07 + SEBI ₹0.10 + GST ₹0.57 ≈ **₹118.74**
-- Sell leg: STT ₹100 + txn ₹3.07 + SEBI ₹0.10 + GST ₹0.57 ≈ **₹103.74**, plus DP ≈ **₹20–24**
-- **Total ≈ ₹222–246 ≈ 0.22–0.25% of turnover**, before slippage.
+- Sell leg: STT ₹100 + txn ₹3.07 + SEBI ₹0.10 + GST ₹0.57 ≈ **₹103.74**, plus DP including GST **₹15.34**
+- **Total ₹237.82 ≈ 0.238% of one-way capital**, before slippage.
 
 Implication: every delivery round trip must clear ≈ **0.25% + slippage** just to break even. Ten
 full-portfolio round trips a year cost ≈ 2.4% of NAV before slippage. Cost drag is a first-class
@@ -160,7 +160,7 @@ Stored as Parquet under `data/` (gitignored). Raw downloads are immutable with f
 
 | Table                  | Key                          | Columns (indicative)                                              |
 | ---------------------- | ---------------------------- | ----------------------------------------------------------------- |
-| `bars`                 | `(symbol, date)`             | open, high, low, close, volume, turnover, delivery_qty, delivery_pct, series — **raw, unadjusted** |
+| `bars`                 | `(symbol, date)`             | split-adjusted OHLCV and vendor adj_close. DataPortal reconstructs execution units |
 | `corporate_actions`    | `(symbol, ex_date, type)`    | split/bonus ratio, dividend amount, rights terms                   |
 | `instruments`          | `symbol`                     | name, ISIN, listing_date, delisting_date, series, tick_size        |
 | `index_bars`           | `(index, date)`              | open, high, low, close, volume (price and total-return variants)   |
@@ -171,7 +171,10 @@ Key rules:
 
 - **Two price spaces.** Signals and returns use a total-return-adjusted series
   (`close × cumulative adjustment factor`). Orders, fills, cash and charges use **raw prices**,
-  with corporate actions applied explicitly on the ex-date. Never mix the two.
+  with corporate actions applied explicitly on the ex-date. Use only the [portal price conventions](DATA_NOTES.md#3-price-and-adjustment-conventions).
+  Before ex-date fills, adjust carried share quantities and open orders for splits, divide
+  per-share cost by the same ratio, and credit dividends once on eligible holdings.
+  The engine creates a fresh capped portal per session. Strategies may only narrow the cutoff.
 - **Point-in-time access only.** Strategies receive data through `DataPortal(as_of=date)` — the
   store itself is not queried directly by strategy code. This makes lookahead a structural bug
   rather than a discipline problem.
@@ -180,8 +183,7 @@ Key rules:
   (e.g. top N by median daily turnover, with a buffer), not "today's NIFTY 500 members".
   Where current index membership is used (M1, for speed), the config must carry an explicit
   `survivorship_bias = true` flag and every report must show it.
-- **Calendar from data.** Trading days = dates present in the NIFTY 50 index series; sanity-check
-  stock dates against it.
+- **Calendar from data.** Static baskets retain the M1 vote calendar. M4 uses the [reconciled historical calendar](UNIVERSE.md).
 
 ### 4.2 Engine loop (daily mode)
 
@@ -201,8 +203,8 @@ Rules that make this honest:
 
 - **No same-bar close fills.** A signal computed from close `t` can only trade at `t+1` open or
   later. Market-on-close is not available in the first version.
-- **Future-mutation test.** Changing any bar after `t` must not change positions or fills at
-  or before `t+1` open computed from signals at `t`.
+- **Future-mutation test.** Changing data after `t` must leave decisions at `t` unchanged. With the next
+  open, opening tradability and ex-date actions held fixed, later data must also leave fills unchanged.
 - **Warm-up period** excluded from performance stats (e.g. 200 bars for a 200-DMA strategy).
 
 ### 4.3 Portfolio and ledger
@@ -250,8 +252,7 @@ Built-in first strategies:
 
 ### 4.6 Reporting
 
-Every run produces a self-contained report (`reports/` is gitignored; the research log stores the
-verdict, not the HTML):
+[M3 reports](REPORTS.md) live beside each run in the gitignored `runs/` directory. The research log stores the verdict.
 
 - Stats table: CAGR, vol, Sharpe, Sortino, Calmar, max drawdown, time underwater, annual
   turnover, cost drag, average exposure, hit rate, payoff ratio, alpha/beta vs benchmark.
@@ -417,6 +418,7 @@ What would change my mind:
 | --- | -------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | M0  | Design + skeleton                | This doc, README, `.gitignore`, git repo                                                       | Committed                                                                                   |
 | M1  | Data foundation                  | yfinance + bhavcopy loaders, Parquet store, calendar, corporate-action reconciliation, quality report, PIT `DataPortal`, small committed test fixtures | `quant data sync` + `quant data check` run clean on ~10 years of NIFTY 50 stocks + index; invariants pass in CI |
+| M1.1 | Data integrity | Historical price units, coverage and cutoff enforcement | Missing symbols fail, split NAV is conserved and future dividends cannot rescale earlier signals |
 | M2  | Engine + costs + accounting      | Event loop, broker/slippage, Indian cost model, portfolio + FIFO ledger, constraints           | Hand-computed sample trades match to the paisa; future-mutation test passes; cost tests pass |
 | M3  | Metrics, reports, benchmarks     | Performance + significance modules, HTML report, tax layer, BuyAndHold NIFTY 50 baseline       | Baseline report matches NIFTY 50 TRI total return within tracking tolerance; post-tax report renders |
 | M4  | First strategies + PIT universe  | Bhavcopy liquidity universe, trend, cross-sectional momentum, short-term reversal              | Each has a research-log entry; results reported gross/net/2× costs with verdicts             |

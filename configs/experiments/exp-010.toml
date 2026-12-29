@@ -1,0 +1,17 @@
+start = 2015-01-01
+end = 2021-12-31
+strategy = "inverse_volatility"
+universe = "pit_2015_2021"
+costs = "../costs/nse_delivery.toml"
+
+[settings]
+capital = 500000
+warmup = 252
+rebalance_every = 21
+adv_days = 20
+participation = 0.01
+spread_bps = 5
+impact_bps = 20
+buffer = 0.005
+floor_bonus = true
+rebalance_band = 0.02

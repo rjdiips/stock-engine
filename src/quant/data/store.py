@@ -77,6 +77,10 @@ class ParquetStore:
             self._cache[name] = frame
         return frame
 
+    def universe_on(self, day, prices):
+        """Legacy snapshot exposes every observed name."""
+        return tuple(sorted(prices))
+
     def clear_cache(self) -> None:
         self._cache.clear()
 

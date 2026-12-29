@@ -1,0 +1,24 @@
+{
+  "first": 2017,
+  "last": 2021,
+  "train_years": 2,
+  "draws": 10000,
+  "block": 10,
+  "seed": 42,
+  "inputs": {
+    "configs/costs/nse_delivery.toml": "36e6f5cd2688aadbf521a0a3ff6a1c5d7b9c5802a1bfefac660cf10f148ec928",
+    "runs/m4-round2-004/nav.csv": "34cdc7e201f049b887932d1b15681678f798d96f8a4564778aedf530bfd8b2c7",
+    "runs/m4-round3-007/nav.csv": "7cafab28d5d2492924d96af29554f44667d3ef5b1a641e4dd61aee93cc42bd3a",
+    "runs/m4-round3-008/nav.csv": "96b7f2d5e31b9622cfb554f84d6347e46a9b89f5006c566b0b19a3370af92888",
+    "runs/m4-round3-009/nav.csv": "6e4167528e2cd081f024939894a19e49b65e9dc0478bfeb3fe8d0e72f36498cb",
+    "runs/m4-rights-010/nav.csv": "7b6210ca5cdeb973551de5cd9d5656c7c32d9206e367b98589238d3dde55e2e5",
+    "configs/experiments/exp-010.toml": "87f3ddda725445c71dcf11910c28aa4b537dacf68e79d31780a8fcc263ce981a",
+    "runs/m4-rights-010/run.json": "e2ed540e17d8a78f66c31c98bdd1bae670d1451bed49e1b22549bf97a3b84b26",
+    "runs/m4-rights-011/nav.csv": "20d1b26521af140370865be8ca14a5df058d6364b6aecaf315433f3ffcc4aa24",
+    "configs/experiments/exp-011.toml": "e911eb8c1a91af69881f7fe34a07347f0af73215cea703ea0d73c1e5ba0720ee",
+    "runs/m4-rights-011/run.json": "4560b6cdc18aa7a9198554c9e7172f6f794063891e864dda47f33c1d1642fdd3",
+    "runs/m4-rights-012/nav.csv": "0dc24b6bcb296aa31cc0b8ba8811b2c2c9382aa1c09470b1a45f0cbcacd8ec2f",
+    "configs/experiments/exp-012.toml": "969991047bae2fa3b9fc031435d7b43779eb636850aeff01e3a1d48db2769a1c",
+    "runs/m4-rights-012/run.json": "7d5e8ac257af9f6fe9912559f2be5fc2235f733668e94ca9839e228ead9a6aa5"
+  }
+}

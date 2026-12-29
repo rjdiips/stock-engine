@@ -1,0 +1,6 @@
+# Constant policy scenario for listed STT-paid equity.
+# https://www.incometaxindia.gov.in/en/sale-of-shares
+short_rate = 0.20
+long_rate = 0.125
+long_exemption = 125000
+cess = 0.04

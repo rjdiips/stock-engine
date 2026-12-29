@@ -1,0 +1,21 @@
+# Fractions of traded value except GST (fraction of taxable charges) and flat DP.
+# Delivery profile across the simulation. A scenario, not historical contract notes.
+broker_source = "https://zerodha.com/charges/"
+exchange_source = "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf"
+brokerage = 0.0
+stt = 0.001
+stamp = 0.00015
+sebi = 0.000001
+gst = 0.18
+dp_including_gst = 15.34
+
+# Apply the pre-March 2026 schedule as a proxy to earlier data.
+[[period]]
+start = 2015-01-01
+exchange = 0.0000297
+ipft = 0.000001
+
+[[period]]
+start = 2026-03-01
+exchange = 0.0000307
+ipft = 0.000000001

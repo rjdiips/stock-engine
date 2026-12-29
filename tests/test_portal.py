@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from builders import SESSIONS, build_clean_store, build_dividend_store
 
-from builders import SESSIONS, build_clean_store, build_dividend_store, make_bars
 from quant.data.portal import DataPortal
 
 
@@ -32,8 +32,7 @@ def test_as_of_caps_bars_panels_and_indices(store):
     idx_panel = portal.index_close_panel()
     assert list(idx_panel.columns) == ["NIFTY50", "NIFTY500"]
 
-    # The holiday calendar is published in advance, so it is not capped.
-    assert len(portal.calendar()) == len(SESSIONS)
+    assert portal.calendar().last == as_of
     assert portal.latest_bar_date() == as_of
 
 
@@ -70,21 +69,21 @@ def test_window_start_after_as_of_returns_nothing(store):
     assert portal.index_bars(start=SESSIONS[10]).empty
 
 
-def test_adjusted_view_scales_ohlc_and_preserves_volume(store):
-    bars = store.read("bars").copy()
-    bars["adj_close"] = bars["close"] * 0.9
-    store.write("bars", bars)
+def test_adjusted_view_scales_ohlc_and_preserves_volume(tmp_path):
+    store, ex, dividend = build_dividend_store(tmp_path)
     portal = DataPortal(store, as_of=SESSIONS[-1])
 
     raw = portal.bars(["AAA"], adjusted=False).set_index("date")
     adj = portal.bars(["AAA"], adjusted=True).set_index("date")
     for col in ("open", "high", "low", "close"):
-        assert np.allclose(adj[col], raw[col] * 0.9)
+        factor = 1 - dividend / raw.loc[SESSIONS[9], "close"]
+        assert np.allclose(adj[col], raw[col] * np.where(raw.index < ex, factor, 1))
     assert np.allclose(adj["volume"], raw["volume"])
 
     raw_panel = portal.close_panel(["AAA"], adjusted=False)
     adj_panel = portal.close_panel(["AAA"], adjusted=True)
-    assert np.allclose(adj_panel["AAA"], raw_panel["AAA"] * 0.9)
+    assert np.allclose(adj_panel["AAA"], adj["close"])
+    assert np.allclose(raw_panel["AAA"], raw["close"])
 
 
 def test_corporate_actions_are_capped_by_as_of(tmp_path):
@@ -108,7 +107,9 @@ def test_bhavcopy_bars_and_instruments_are_filtered(store):
     assert set(filtered["symbol"]) == {"AAA"}
     assert portal.bhavcopy_bars(series="BE").empty
 
-    instruments = portal.instruments()
+    with pytest.raises(PermissionError):
+        portal.instruments()
+    instruments = DataPortal(store).instruments()
     assert list(instruments["symbol"]) == ["AAA", "BBB"]
 
 
@@ -165,3 +166,47 @@ def test_summary_reflects_store_contents(store):
     assert info["indices"] == ["NIFTY50", "NIFTY500"]
     assert info["first_bar_date"] == str(SESSIONS[0].date())
     assert info["last_bar_date"] == str(SESSIONS[-1].date())
+
+
+def test_restricted_portal(store):
+    portal = DataPortal(store, SESSIONS[4])
+    assert not hasattr(portal, "store")
+    for later in (SESSIONS[5], None, pd.NaT):
+        with pytest.raises(ValueError):
+            portal.with_as_of(later)
+    assert portal.with_as_of(SESSIONS[2]).latest_bar_date() == SESSIONS[2]
+    assert portal.summary()["n_bars"] == 10
+    assert portal.summary()["last_bar_date"] == "2024-01-05"
+    assert portal.summary()["bhavcopy_sessions"] == 0
+
+
+def test_future_dividend_does_not_rescale_visible_prices(tmp_path):
+    store, ex, _ = build_dividend_store(tmp_path)
+    portal = DataPortal(store, SESSIONS[9])
+    raw = portal.bars("AAA")
+    assert np.allclose(raw.adj_close, raw.close)
+    assert np.allclose(portal.close_panel("AAA").AAA, raw.close)
+    assert portal.summary()["n_actions"] == 0
+    assert np.allclose(
+        DataPortal(store, ex).bars("AAA", end=SESSIONS[9]).adj_close, raw.close
+    )
+
+
+def test_split_units_and_dividend_cash(tmp_path):
+    store, _, _ = build_dividend_store(tmp_path)
+    actions = store.read("corporate_actions").copy()
+    actions.loc[1] = ["AAA", SESSIONS[15], "split", 2.0, "test"]
+    store.write("corporate_actions", actions)
+    bars = store.read("bars").copy()
+    bars.loc[bars.symbol == "AAA", "close"] = 500.0
+    store.write("bars", bars)
+    before = DataPortal(store, SESSIONS[14])
+    after = DataPortal(store, SESSIONS[15])
+    assert before.corporate_actions().value.tolist() == [4.0]
+    assert before.bars("AAA").iloc[-1].volume == 507
+    assert before.close_panel("AAA").iloc[-1, 0] == 1000
+    raw = after.bars("AAA").tail(2)
+    assert raw.close.tolist() == [1000, 500]
+    assert raw.iloc[0].close * 10 == raw.iloc[1].close * 20
+    assert after.close_panel("AAA").AAA.tail(2).tolist() == [500, 500]
+    assert after.bars("AAA", adjusted=True).iloc[-2].volume == 1014

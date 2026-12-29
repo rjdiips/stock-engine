@@ -1,6 +1,8 @@
 """Command-line interface for the quant package.
 
-Commands (Milestone 1):
+Commands:
+
+    quant backtest <config>  simulate a daily delivery basket
 
     quant data sync    download/refresh NSE daily data into data/processed/
     quant data check   run data-quality checks, write reports/data_quality.md
@@ -54,6 +56,21 @@ def build_parser() -> argparse.ArgumentParser:
         description="NSE strategy research and backtesting toolkit",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    walk = sub.add_parser("walk-forward", help="run the frozen M5 development protocol")
+    walk.add_argument("--output", type=Path, required=True)
+    walk.set_defaults(func=cmd_walk_forward)
+
+    backtest = sub.add_parser("backtest", help="run a daily basket simulation")
+    backtest.add_argument("config", type=Path)
+    backtest.add_argument("--output", type=Path, help="new output directory")
+    backtest.add_argument(
+        "--rights",
+        action="store_true",
+        help="account for reviewed PIT rights using cached NSE quotes",
+    )
+    _add_data_dir(backtest)
+    backtest.set_defaults(func=cmd_backtest)
 
     data = sub.add_parser("data", help="download, inspect and validate market data")
     data_sub = data.add_subparsers(dest="data_command", required=True)
@@ -110,11 +127,25 @@ def build_parser() -> argparse.ArgumentParser:
     _add_data_dir(p_info)
     p_info.set_defaults(func=cmd_info)
 
+    tri = data_sub.add_parser("tri", help="download NIFTY 50 total-return levels")
+    _add_data_dir(tri)
+    tri.add_argument("--start", type=_parse_date)
+    tri.add_argument("--end", type=_parse_date)
+    tri.set_defaults(func=cmd_tri)
+    pit = data_sub.add_parser("pit", help="build a date-verified liquidity universe")
+    _add_data_dir(pit)
+    pit.add_argument("--start", type=_parse_date, required=True)
+    pit.add_argument("--end", type=_parse_date, required=True)
+    pit.add_argument("--output", type=Path, required=True)
+    pit.add_argument("--size", type=int, default=30)
+    pit.add_argument("--lookback", type=int, default=60)
+    pit.add_argument("--buffer", type=int, default=5)
+    pit.set_defaults(func=cmd_pit)
     return parser
 
 
 def _print_sync_summary(summary: SyncSummary) -> None:
-    print("")
+    print()
     print(
         f"Sync complete: {summary.calendar_first} .. {summary.calendar_last} "
         f"({summary.calendar_sessions:,} trading sessions)"
@@ -141,7 +172,7 @@ def _print_sync_summary(summary: SyncSummary) -> None:
             "applied backwards (survivorship-biased; M4 replaces it)"
         )
     print("  manifest : data/raw/sync_manifest.json")
-    print("")
+    print()
     print("Next: run `quant data check` to validate the data.")
 
 
@@ -174,7 +205,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     for check in report.checks:
         print(f"[{check.status.upper():4}] {check.name:<24} {check.summary}")
     counts = report.counts()
-    print("")
+    print()
     print(
         f"Overall: {report.status.upper()} "
         f"({counts['pass']} pass, {counts['warn']} warn, {counts['fail']} fail)"
@@ -213,6 +244,60 @@ def cmd_info(args: argparse.Namespace) -> int:
         "Tables         : "
         + ", ".join(f"{name} ({len(store.read(name)):,})" for name in store.tables())
     )
+    return EXIT_OK
+
+
+def cmd_pit(args):
+    from quant.data.pit import build_pit
+
+    try:
+        result = build_pit(
+            ParquetStore(args.data_dir or DEFAULT_DATA_DIR),
+            args.start,
+            args.end,
+            args.output,
+            size=args.size,
+            lookback=args.lookback,
+            buffer=args.buffer,
+        )
+    except OSError as exc:
+        raise ConfigError(str(exc)) from exc
+    print({k: v for k, v in result.items() if k != "checksums"})
+    return EXIT_OK
+
+
+def cmd_tri(args):
+    from quant.data.sources.tri import sync_tri
+
+    path = sync_tri(
+        ParquetStore(args.data_dir or DEFAULT_DATA_DIR), args.start, args.end
+    )
+    print(f"Verified daily TRI: {path}")
+    return EXIT_OK
+
+
+def cmd_walk_forward(args):
+    from quant.walkforward import run
+
+    try:
+        run(args.output)
+    except OSError as exc:
+        raise ConfigError(str(exc)) from exc
+    return EXIT_OK
+
+
+def cmd_backtest(args):
+    from quant.engine.experiment import experiment
+
+    try:
+        experiment(
+            args.config,
+            args.data_dir or DEFAULT_DATA_DIR,
+            args.output,
+            rights=args.rights,
+        )
+    except OSError as exc:
+        raise ConfigError(str(exc)) from exc
     return EXIT_OK
 
 

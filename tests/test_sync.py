@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-
 from builders import make_bars, make_index_bars
+
+import quant.data.sync as sync_mod
 from quant.config import DataConfig, UniverseConfig
 from quant.data.sources.nse_indices import IndexGapFillResult
 from quant.data.sources.yfinance_source import IST, YahooFetchResult
 from quant.data.store import ParquetStore
-import quant.data.sync as sync_mod
 from quant.data.sync import sync_data
 
 SESSIONS = pd.bdate_range("2024-01-01", periods=4)  # Mon 1 Jan .. Thu 4 Jan
@@ -174,9 +174,10 @@ def test_sync_end_to_end_with_fake_http(tmp_path, monkeypatch):
     universe_file = _write_universe(tmp_path / "universe.csv")
     monkeypatch.setattr(sync_mod, "fetch_daily", lambda *a, **k: _fake_fetch_result())
 
+    from test_sources import FakeHttp, FakeResponse, _bhavcopy_text, _snapshot_text
+
     from quant.data.sources import bhavcopy as bh
     from quant.data.sources import nse_indices as ni
-    from test_sources import FakeHttp, FakeResponse, _bhavcopy_text, _snapshot_text
 
     routes = {}
     # bhavcopy for the 4 sessions (lookback=4)
@@ -208,3 +209,50 @@ def test_sync_end_to_end_with_fake_http(tmp_path, monkeypatch):
     assert len(n50) == 4
     assert n50["close"].iloc[1] == pytest.approx(20500.0)
     assert n50["source"].iloc[1] == "nse_ind_close_all"
+
+
+def test_partial_download_preserves_store(tmp_path, monkeypatch):
+    data = _fake_fetch_result()
+    data.bars = data.bars.query("symbol == 'AAA'")
+    monkeypatch.setattr(sync_mod, "fetch_daily", lambda *args: data)
+    monkeypatch.setattr(
+        sync_mod,
+        "fill_index_gaps",
+        lambda frame, *a, **kw: (frame, IndexGapFillResult()),
+    )
+    store = ParquetStore(tmp_path)
+    store.write("bars", make_bars("BBB"))
+    original = store.checksums()
+    with pytest.raises(RuntimeError, match="BBB"):
+        sync_data(
+            tmp_path,
+            config=_config(_write_universe(tmp_path / "u.csv")),
+            include_bhavcopy=False,
+        )
+    assert store.checksums() == original
+
+
+def test_historical_sync_undoes_later_split(tmp_path, monkeypatch):
+    def fetch(symbols, indices, start, end):
+        data = _fake_fetch_result()
+        if end >= PHANTOM.date():
+            data.actions.loc[2] = ["AAA", PHANTOM, "split", 2.0, "test"]
+        return data
+
+    monkeypatch.setattr(sync_mod, "fetch_daily", fetch)
+    monkeypatch.setattr(
+        sync_mod,
+        "fill_index_gaps",
+        lambda frame, *a, **kw: (frame, IndexGapFillResult()),
+    )
+    sync_data(
+        tmp_path,
+        config=_config(_write_universe(tmp_path / "u.csv")),
+        end=SESSIONS[-1].date(),
+        now_ist=datetime(2024, 1, 8, 17, tzinfo=IST),
+        include_bhavcopy=False,
+    )
+    store = ParquetStore(tmp_path)
+    assert store.read("bars").iloc[0].close == 200
+    assert store.read("bars").iloc[0].volume == 500
+    assert store.read("corporate_actions").value.tolist() == [2.0]

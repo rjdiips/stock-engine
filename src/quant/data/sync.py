@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from quant.config import DataConfig, load_data_config
+from quant.data.adjustments import OHLC, future_split_factor
 from quant.data.calendar import TradingCalendar, session_votes
 from quant.data.schema import TABLES
 from quant.data.sources.bhavcopy import sync_bhavcopy
@@ -167,20 +168,31 @@ def sync_data(
         f"{', survivorship-biased' if config.universe.survivorship_bias else ''})"
     )
 
-    say(
-        f"Fetching daily bars {requested_start} .. {effective_end} from Yahoo Finance ..."
-    )
-    fetched = fetch_daily(symbols, config.indices, requested_start, effective_end)
+    say(f"Fetching daily bars {requested_start} .. {now.date()} from Yahoo Finance ...")
+    fetched = fetch_daily(symbols, config.indices, requested_start, now.date())
     if fetched.bars.empty:
         raise RuntimeError("Yahoo Finance returned no stock bars; nothing to store")
-    if "NIFTY50" not in set(fetched.index_bars["index"]):
-        raise RuntimeError(
-            "NIFTY50 index bars are missing; cannot build the trading calendar"
-        )
-    if fetched.failed:
-        say(
-            f"  warning: {len(fetched.failed)} ticker(s) failed or returned nothing: {fetched.failed}"
-        )
+    # Even a historical Yahoo request uses today's split units. Undo splits
+    # outside the stored window before discarding later (possibly live) rows.
+    limit = pd.Timestamp(effective_end)
+    fetched.bars = fetched.bars.loc[fetched.bars.date <= limit].copy()
+    fetched.index_bars = fetched.index_bars.loc[fetched.index_bars.date <= limit].copy()
+    later = fetched.actions.loc[fetched.actions.ex_date > limit]
+    fetched.actions = fetched.actions.loc[fetched.actions.ex_date <= limit].copy()
+    if later.type.eq("split").any():
+        scale = future_split_factor(fetched.bars, later)
+        for column in (*OHLC, "adj_close"):
+            fetched.bars[column] *= scale
+        fetched.bars["volume"] /= scale
+        div = fetched.actions.type.eq("dividend")
+        dates = fetched.actions.loc[div].rename(columns={"ex_date": "date"})
+        fetched.actions.loc[div, "value"] *= future_split_factor(dates, later)
+
+    missing_indices = (set(config.indices) | {"NIFTY50"}) - set(
+        fetched.index_bars["index"]
+    )
+    if missing_indices:
+        raise RuntimeError(f"Missing indices: {sorted(missing_indices)}")
 
     # Build the trading calendar by majority vote across three sources: the
     # NIFTY 50 index, the NIFTY 500 index and stock bars. Yahoo's NIFTY 50
@@ -227,6 +239,12 @@ def sync_data(
         say(
             "  dropped non-session rows: "
             f"stocks={dropped_stock}, indices={dropped_index}, actions={dropped_actions}"
+        )
+
+    missing_symbols = set(symbols) - set(fetched.bars.symbol)
+    if missing_symbols:
+        raise RuntimeError(
+            f"Missing stock bars: {sorted(missing_symbols)}. Store unchanged."
         )
 
     # Yahoo's index series miss a few real sessions; fill them from NSE's
@@ -295,11 +313,11 @@ def sync_data(
         n_symbols=len(symbols),
         n_symbols_fetched=int(bars["symbol"].nunique()),
         failed_symbols=list(fetched.failed),
-        n_bar_rows=int(len(bars)),
+        n_bar_rows=len(bars),
         first_bar_date=None if bars.empty else str(bars["date"].min().date()),
         last_bar_date=None if bars.empty else str(bars["date"].max().date()),
         indices=sorted(fetched.index_bars["index"].unique().tolist()),
-        n_index_rows=int(len(fetched.index_bars)),
+        n_index_rows=len(fetched.index_bars),
         n_dividends=diffs,
         n_splits=splits,
         dropped_non_session_bars=dropped_stock,
@@ -317,7 +335,7 @@ def sync_data(
         bhavcopy_skipped=list(bhav.skipped_existing),
         bhavcopy_missing=list(bhav.missing_dates),
         bhavcopy_failed=list(bhav.failed_dates),
-        table_rows={name: int(len(store.read(name))) for name in store.tables()},
+        table_rows={name: len(store.read(name)) for name in store.tables()},
         checksums=store.checksums(),
     )
 

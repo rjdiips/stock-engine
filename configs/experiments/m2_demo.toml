@@ -1,0 +1,21 @@
+# Execution smoke test, static survivor basket. No strategy claim.
+start = 2025-01-01
+end = 2026-12-24
+costs = "../costs/nse_delivery.toml"
+
+[settings]
+capital = 500000
+warmup = 20
+adv_days = 20
+participation = 0.01
+spread_bps = 5
+impact_bps = 20
+buffer = 0.005
+max_weight = 0.4
+max_turnover = 1.0
+rebalance_every = 21
+
+[weights]
+INFY = 0.30
+RELIANCE = 0.30
+HDFCBANK = 0.30

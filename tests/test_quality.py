@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
-
 from builders import SESSIONS, build_clean_store, build_dividend_store, make_bars
+
 from quant.data.quality import load_reviewed_events, run_quality_checks
 from quant.data.store import ParquetStore
 
@@ -73,7 +73,7 @@ def test_duplicate_rows_and_impossible_ohlc_fail(tmp_path):
 
 
 def test_dividend_consistent_with_adjustment_passes(tmp_path):
-    store, ex_date, dividend = build_dividend_store(tmp_path)
+    store, _, _ = build_dividend_store(tmp_path)
     report = run_quality_checks(store)
     check = report.get("adjustment_consistency")
     assert check.status == "pass", check.summary
@@ -82,7 +82,7 @@ def test_dividend_consistent_with_adjustment_passes(tmp_path):
 
 
 def test_dividend_without_matching_adjustment_warns(tmp_path):
-    store, ex_date, _dividend = build_dividend_store(tmp_path)
+    store, _, _ = build_dividend_store(tmp_path)
     # Record a second, unexplained dividend: the factor never jumps for it.
     actions = store.read("corporate_actions").copy()
     extra = pd.DataFrame(
@@ -243,3 +243,54 @@ def test_load_reviewed_events(tmp_path):
     bad.write_text('[[large_moves]]\nsymbol = "AAA"\n', encoding="utf-8")
     with pytest.raises(ValueError):
         load_reviewed_events(bad)
+
+
+def test_missing_entire_symbol_fails(tmp_path):
+    store = build_clean_store(tmp_path)
+    store.write("bars", store.read("bars").query("symbol != 'BBB'"))
+    report = run_quality_checks(store)
+    assert report.get("coverage").status == "fail"
+    assert "BBB" in report.get("coverage").summary
+    assert report.get("cross_source_bhavcopy").status == "fail"
+
+
+@pytest.mark.parametrize("table", ["bars", "bhavcopy_bars"])
+def test_unmatched_symbol_date_fails(tmp_path, table):
+    store = build_clean_store(tmp_path)
+    store.write(table, store.read(table).iloc[:-1])
+    check = run_quality_checks(store).get("cross_source_bhavcopy")
+    assert check.status == "fail"
+    assert "BBB" in check.summary
+
+
+def test_missing_requested_bhavcopy_session_fails(tmp_path):
+    store = build_clean_store(tmp_path)
+    store.raw_dir.mkdir(exist_ok=True)
+    (store.raw_dir / "sync_manifest.json").write_text('{"bhavcopy_requested": 5}')
+    bhav = store.read("bhavcopy_bars")
+    store.write("bhavcopy_bars", bhav[bhav.date != SESSIONS[-3]])
+    assert run_quality_checks(store).get("cross_source_bhavcopy").status == "fail"
+
+
+def test_missing_configured_index_fails(tmp_path):
+    store = build_clean_store(tmp_path)
+    store.raw_dir.mkdir(exist_ok=True)
+    (store.raw_dir / "sync_manifest.json").write_text(
+        '{"config":{"indices":{"NIFTY50":"a","NIFTY500":"b"}}}'
+    )
+    idx = store.read("index_bars")
+    store.write("index_bars", idx[idx["index"] == "NIFTY50"])
+    assert run_quality_checks(store).get("index_coverage").status == "fail"
+
+
+def test_missing_actions_table_blocks_execution(tmp_path):
+    store = build_clean_store(tmp_path)
+    store.table_path("corporate_actions").unlink()
+    assert run_quality_checks(store).status == "fail"
+
+
+def test_missing_split_from_snapshot_fails(tmp_path):
+    store = build_clean_store(tmp_path)
+    store.raw_dir.mkdir(exist_ok=True)
+    (store.raw_dir / "sync_manifest.json").write_text('{"n_splits": 1}')
+    assert run_quality_checks(store).get("adjustment_consistency").status == "fail"

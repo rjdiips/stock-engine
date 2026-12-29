@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-
 from builders import SESSIONS, build_clean_store, make_index_bars
+
 from quant.data.calendar import TradingCalendar
 from quant.data.schema import TABLES
 from quant.data.sources import bhavcopy as bh
@@ -292,8 +292,10 @@ def test_parse_index_snapshot_new_and_old_formats():
 
 def _snapshot_text(rows: list[tuple[str, str, float]]) -> str:
     lines = [
-        "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,"
-        "Points Change,Change(%),Volume,Turnover (Rs. Cr.),P/E,P/B,Div Yield"
+        (
+            "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,"
+            "Points Change,Change(%),Volume,Turnover (Rs. Cr.),P/E,P/B,Div Yield"
+        )
     ]
     for name, day_str, close in rows:
         lines.append(
@@ -360,3 +362,19 @@ def test_fill_index_gaps_marks_stale_or_missing_archive_as_unavailable():
     )
     assert result2.unavailable == {"NIFTY50": [str(missing_day.date())]}
     assert len(filled2) == len(index_bars)
+
+
+def test_wrong_session_bhavcopy_is_never_cached(tmp_path):
+    day = SESSIONS[-1]
+    url = bh.BHAVCOPY_URL.format(ddmmyyyy=day.strftime("%d%m%Y"))
+    http = FakeHttp({url: FakeResponse(200, FIXTURE.read_text(encoding="utf-8"))})
+    with pytest.raises(bh.BhavcopyError):
+        bh.fetch_bhavcopy(day.date(), http=http)
+    from quant.data.store import ParquetStore
+
+    store = ParquetStore(tmp_path)
+    result = bh.sync_bhavcopy(
+        store, TradingCalendar.from_sessions([day]), day, 1, http=http
+    )
+    assert result.failed_dates == [str(day.date())]
+    assert not store.exists("bhavcopy_bars")

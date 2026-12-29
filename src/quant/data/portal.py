@@ -10,7 +10,7 @@ Example
 >>> portal = DataPortal(store, as_of="2020-03-31")
 >>> portal.bars(["RELIANCE", "INFY"], adjusted=True)   # only data <= 2020-03-31
 >>> portal.close_panel(adjusted=True)                   # wide date x symbol matrix
->>> portal.with_as_of("2020-04-01")                     # next day's view
+>>> portal.with_as_of("2020-03-30")                     # narrower view
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from quant.data.adjustments import to_total_return
+from quant.data.adjustments import future_split_factor, historical_bars
 from quant.data.calendar import TradingCalendar
 from quant.data.store import ParquetStore
 
@@ -31,8 +31,10 @@ DateLike = date | datetime | str | pd.Timestamp
 
 def _normalize_day(value: DateLike) -> pd.Timestamp:
     ts = pd.Timestamp(value)
+    if pd.isna(ts):
+        raise ValueError("A valid session date is required")
     if ts.tzinfo is not None:
-        ts = ts.tz_localize(None)
+        ts = ts.tz_convert("Asia/Kolkata").tz_localize(None)
     return ts.normalize()
 
 
@@ -61,17 +63,16 @@ class DataPortal:
         self._as_of = None if as_of is None else _normalize_day(as_of)
 
     @property
-    def store(self) -> ParquetStore:
-        return self._store
-
-    @property
     def as_of(self) -> pd.Timestamp | None:
         return self._as_of
 
-    def with_as_of(self, as_of: DateLike) -> "DataPortal":
+    def with_as_of(self, as_of: DateLike) -> DataPortal:
         """A new portal viewing the same store at a different date."""
 
-        return DataPortal(self._store, as_of)
+        cutoff = _normalize_day(as_of)
+        if self._as_of is not None and cutoff > self._as_of:
+            raise ValueError("Only the engine can advance the cutoff")
+        return DataPortal(self._store, cutoff)
 
     # ------------------------------------------------------------------ helpers
 
@@ -114,7 +115,7 @@ class DataPortal:
     ) -> pd.DataFrame:
         """Long-format stock bars with dates in ``[start, end] ∩ (-inf, as_of]``.
 
-        ``adjusted=False`` (default) returns the stored split-adjusted raw OHLC
+        ``adjusted=False`` (default) returns the reconstructed as-traded OHLC
         for fills and accounting. ``adjusted=True`` returns total-return prices
         for signals and returns.
         """
@@ -124,10 +125,11 @@ class DataPortal:
         if wanted is not None:
             frame = frame.loc[frame["symbol"].isin(wanted)]
         start_ts, end_ts = self._window(start, end)
-        frame = self._filter_dates(frame, "date", start_ts, end_ts)
-        if adjusted and not frame.empty:
-            frame = to_total_return(frame)
-        return frame.copy()
+        frame = self._filter_dates(frame, "date", None, end_ts)
+        frame = historical_bars(
+            frame, self._store.read("corporate_actions"), adjusted=adjusted
+        )
+        return self._filter_dates(frame, "date", start_ts, None).reset_index(drop=True)
 
     def close_panel(
         self,
@@ -166,7 +168,7 @@ class DataPortal:
             frame = frame.loc[frame["index"].isin(wanted)]
         start_ts, end_ts = self._window(start, end)
         frame = self._filter_dates(frame, "date", start_ts, end_ts)
-        return frame.copy()
+        return frame.reset_index(drop=True)
 
     def index_close_panel(
         self,
@@ -202,8 +204,16 @@ class DataPortal:
         since_ts = None if since is None else _normalize_day(since)
         until_ts = None if until is None else _normalize_day(until)
         start_ts, end_ts = self._window(since_ts, until_ts)
-        frame = self._filter_dates(frame, "ex_date", start_ts, end_ts)
-        return frame.copy()
+        frame = self._filter_dates(frame, "ex_date", start_ts, end_ts).reset_index(
+            drop=True
+        )
+        div = frame["type"] == "dividend"
+        if div.any():
+            dates = frame.loc[div].rename(columns={"ex_date": "date"})
+            frame.loc[div, "value"] *= future_split_factor(
+                dates, self._store.read("corporate_actions")
+            )
+        return frame
 
     def bhavcopy_bars(
         self,
@@ -222,25 +232,35 @@ class DataPortal:
             frame = frame.loc[frame["series"].isin(wanted_series)]
         start_ts, end_ts = self._window(start, end)
         frame = self._filter_dates(frame, "date", start_ts, end_ts)
-        return frame.copy()
+        return frame.reset_index(drop=True)
 
     def instruments(self) -> pd.DataFrame:
         """Static reference table (names, ISINs, industries)."""
 
+        if self._as_of is not None:
+            raise PermissionError(
+                "Snapshot metadata is unavailable to historical strategies"
+            )
         return self._store.read("instruments").copy()
 
     # ------------------------------------------------------------------ calendar & summary
 
     def calendar(self) -> TradingCalendar:
-        """Full trading calendar.
+        """Observed sessions through the cutoff."""
+        dates = self._store.read("calendar")["date"]
+        if self._as_of is not None:
+            dates = dates[dates <= self._as_of]
+        return TradingCalendar.from_sessions(dates)
 
-        The exchange publishes its holiday calendar in advance, so knowing
-        future *session dates* is not look-ahead. Price data remains capped
-        at ``as_of``.
-        """
-
-        index_bars = self._store.read("index_bars")
-        return TradingCalendar.from_index_bars(index_bars, index="NIFTY50")
+    def universe(self) -> tuple[str, ...]:
+        """Investable symbols on the latest visible session, including PIT warm-up."""
+        calendar = self.calendar()
+        if not len(calendar):
+            return ()
+        day = calendar.last
+        bars = self._store.read("bars")
+        symbols = bars.loc[bars.date.eq(day), "symbol"]
+        return self._store.universe_on(day, dict.fromkeys(symbols))
 
     def latest_bar_date(self) -> pd.Timestamp | None:
         """Most recent stock bar date visible through this portal."""
@@ -259,10 +279,12 @@ class DataPortal:
             "as_of": None if self._as_of is None else str(self._as_of.date())
         }
         if self._store.exists("bars"):
-            bars = self._store.read("bars")
+            bars = self._filter_dates(
+                self._store.read("bars"), "date", None, self._as_of
+            )
             result.update(
                 {
-                    "n_bars": int(len(bars)),
+                    "n_bars": len(bars),
                     "n_symbols": int(bars["symbol"].nunique()) if not bars.empty else 0,
                     "first_bar_date": None
                     if bars.empty
@@ -282,22 +304,22 @@ class DataPortal:
                 }
             )
         if self._store.exists("index_bars"):
-            idx = self._store.read("index_bars")
+            idx = self.index_bars()
             result["indices"] = (
                 sorted(idx["index"].unique().tolist()) if not idx.empty else []
             )
         else:
             result["indices"] = []
         if self._store.exists("bhavcopy_bars"):
-            bhav = self._store.read("bhavcopy_bars")
+            bhav = self.bhavcopy_bars()
             result["bhavcopy_sessions"] = (
                 int(bhav["date"].nunique()) if not bhav.empty else 0
             )
         else:
             result["bhavcopy_sessions"] = 0
         if self._store.exists("corporate_actions"):
-            actions = self._store.read("corporate_actions")
-            result["n_actions"] = int(len(actions))
+            actions = self.corporate_actions()
+            result["n_actions"] = len(actions)
         else:
             result["n_actions"] = 0
         return result

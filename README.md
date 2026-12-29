@@ -12,10 +12,11 @@ English.
 - [x] **M0** — Design doc and repo skeleton
 - [x] **M1** — Data foundation (download, store, validate NSE daily data) — see
   [`docs/DATA_NOTES.md`](docs/DATA_NOTES.md) for what the data contains and its caveats
-- [ ] **M2** — Backtest engine, Indian cost model, portfolio accounting
-- [ ] **M3** — Metrics, reports, buy-and-hold benchmark
-- [ ] **M4** — First strategies and point-in-time universe
-- [ ] **M5** — Walk-forward testing and significance
+- [x] **M1.1** — Universe and archive coverage, historical execution prices, capped strategy access
+- [x] **M2** — [Daily delivery engine, Indian cost model and FIFO accounting](docs/ENGINE.md)
+- [x] **M3** — [Metrics, offline reports, NIFTY 50 TRI and estimated capital gains tax](docs/REPORTS.md)
+- [x] **M4** — [Historical universe and calendar](docs/UNIVERSE.md), [twelve development screens](docs/RESEARCH_LOG.md)
+- [x] **M5** — [Development walk-forward tests and significance](docs/REPORTS.md#m5-walk-forward-evaluation) · [Stage 4 registration sealed](docs/HOLDOUT.md) · [Development rehearsal](docs/STAGE4_RUNNER.md) | [Data vintage and release review](docs/STAGE4_RELEASE.md)
 - [ ] **M6+** — Intraday, F&O shorting, paper trading, alt data (only if justified)
 
 ## Quick start
@@ -27,12 +28,17 @@ uv sync                    # create the environment and install dependencies
 uv run quant data sync     # download NSE data into data/ (gitignored, ~1 minute)
 uv run quant data check    # run 10 data-quality checks -> reports/data_quality.md
 uv run quant data info     # show what is stored
-uv run pytest              # offline test suite (71 tests, no network needed)
+uv run quant data tri      # verify and cache official NIFTY 50 total-return levels
+uv run quant backtest configs/experiments/m2_demo.toml  # static basket smoke test → runs/
+uv run pytest              # offline test suite (no network needed)
 ```
 
 The first sync pulls ~12 years of daily bars for the 50 NIFTY 50 stocks, two indices, corporate
 actions, and the last 20 official NSE bhavcopy files for cross-checking. `data/` and `reports/`
 are local and rebuildable; the test suite uses synthetic fixtures only.
+
+For M4, follow the [historical universe guide](docs/UNIVERSE.md). It builds a separate
+execution store from NSE archives. Existing M2 and M3 baskets keep their original calendar.
 
 ## Repository map
 
@@ -47,9 +53,9 @@ are local and rebuildable; the test suite uses synthetic fixtures only.
 | `configs/data.toml`                 | Data sync settings (universe, history start, indices, bhavcopy) |
 | `configs/universes/`                | Committed index-constituent snapshots                           |
 | `configs/data_events.toml`          | Human-reviewed large price moves (demergers etc.)               |
-| `configs/costs/`                    | Indian cost tables (M2)                                         |
+| `configs/costs/`                    | Effective-dated delivery fee assumptions                                         |
 | `src/quant/`                        | Library code: data, engine, strategies, metrics, evaluation     |
-| `tests/`                            | Offline tests: data layer now, engine invariants from M2        |
+| `tests/`                            | Offline tests for data, execution, reporting and strategies        |
 | `notebooks/`                        | Scratch exploration (never imported by library code)            |
 | `data/`, `reports/`, `runs/`        | Local outputs, not committed to git                             |
 

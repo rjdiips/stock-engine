@@ -1,0 +1,15 @@
+start = 2018-01-01
+end = 2019-12-31
+strategy = "reversal"
+universe = "pit_dev"
+costs = "../costs/nse_delivery.toml"
+
+[settings]
+capital = 500000
+warmup = 252
+rebalance_every = 5
+adv_days = 20
+participation = 0.01
+spread_bps = 5
+impact_bps = 20
+buffer = 0.005

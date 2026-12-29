@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from quant.data.adjustments import future_split_factor
 from quant.data.calendar import TradingCalendar
 from quant.data.store import ParquetStore
 
@@ -31,8 +32,8 @@ __all__ = ["CheckResult", "QualityReport", "load_reviewed_events", "run_quality_
 
 IST = ZoneInfo("Asia/Kolkata")
 STATUS_ORDER = {"pass": 0, "warn": 1, "fail": 2}
-REQUIRED_TABLES = ("bars", "index_bars", "calendar")
-OPTIONAL_TABLES = ("corporate_actions", "instruments", "bhavcopy_bars")
+REQUIRED_TABLES = ("bars", "index_bars", "calendar", "corporate_actions")
+OPTIONAL_TABLES = ("instruments", "bhavcopy_bars")
 
 
 @dataclass
@@ -91,8 +92,10 @@ class QualityReport:
             "",
             f"- **Generated:** {self.generated_at}",
             f"- **Data directory:** `{self.data_dir}`",
-            f"- **Overall status:** **{self.status.upper()}** "
-            f"({counts['pass']} pass, {counts['warn']} warn, {counts['fail']} fail)",
+            (
+                f"- **Overall status:** **{self.status.upper()}** "
+                f"({counts['pass']} pass, {counts['warn']} warn, {counts['fail']} fail)"
+            ),
             "",
             "## Checks",
             "",
@@ -216,7 +219,9 @@ def _check_tables_present(tables: dict[str, pd.DataFrame | None]) -> CheckResult
     empty_required = [
         name
         for name in REQUIRED_TABLES
-        if tables[name] is not None and tables[name].empty
+        if name != "corporate_actions"
+        and tables[name] is not None
+        and tables[name].empty
     ]
     if empty_required:
         return _failure(
@@ -733,7 +738,7 @@ def _check_coverage(
         first = grp["date"].iloc[0]
         last = grp["date"].iloc[-1]
         expected = int(((sessions >= first) & (sessions <= last)).sum())
-        n_bars = int(len(grp))
+        n_bars = len(grp)
         missing = max(expected - n_bars, 0)
         missing_pct = 100.0 * missing / expected if expected else 0.0
         rows.append(
@@ -828,7 +833,7 @@ def _check_session_participation(
 
 
 def _check_index_coverage(
-    index_bars: pd.DataFrame, calendar: TradingCalendar
+    index_bars: pd.DataFrame, calendar: TradingCalendar, expected_indices: set[str]
 ) -> CheckResult:
     rows = []
     problems: list[str] = []
@@ -855,15 +860,13 @@ def _check_index_coverage(
                 f"{name}: ends {last.date()} before calendar end {calendar.last.date()}"
             )
     details = pd.DataFrame(rows)
-    if problems:
-        return CheckResult("index_coverage", "warn", "; ".join(problems), details)
-    missing_cal = [
-        name for name in ("NIFTY50",) if name not in set(index_bars["index"])
-    ]
+    missing_cal = sorted((expected_indices | {"NIFTY50"}) - set(index_bars["index"]))
     if missing_cal:
         return CheckResult(
             "index_coverage", "fail", f"benchmark index missing: {missing_cal}", details
         )
+    if problems:
+        return CheckResult("index_coverage", "warn", "; ".join(problems), details)
     return CheckResult(
         "index_coverage",
         "pass",
@@ -872,80 +875,72 @@ def _check_index_coverage(
     )
 
 
-def _future_split_factor(
-    frame: pd.DataFrame, actions: pd.DataFrame | None, entity_col: str = "symbol"
-) -> np.ndarray:
-    """Product of split ratios with ex-date strictly after each row's date.
-
-    Converts a raw bhavcopy price into Yahoo's split-adjusted units: raw / factor
-    (and raw volume into split-adjusted volume: raw * factor).
-    """
-
-    factors = np.ones(len(frame), dtype="float64")
-    if actions is None or actions.empty or frame.empty:
-        return factors
-    splits = actions.loc[actions["type"] == "split"]
-    if splits.empty:
-        return factors
-    dates = frame["date"].to_numpy(dtype="datetime64[ns]")
-    entities = frame[entity_col].to_numpy()
-    for symbol, grp in splits.sort_values(["symbol", "ex_date"]).groupby("symbol"):
-        mask = entities == symbol
-        if not mask.any():
-            continue
-        grp = grp.sort_values("ex_date")
-        ex_dates = grp["ex_date"].to_numpy(dtype="datetime64[ns]")
-        ratios = grp["value"].to_numpy(dtype="float64")
-        suffix = np.ones(len(ratios) + 1, dtype="float64")
-        suffix[:-1] = np.cumprod(ratios[::-1])[::-1]
-        pos = np.searchsorted(ex_dates, dates[mask], side="right")
-        factors[mask] = suffix[pos]
-    return factors
-
-
 def _check_cross_source(
     tables: dict[str, pd.DataFrame | None],
     *,
     close_tolerance: float,
     volume_tolerance: float,
+    requested: pd.DatetimeIndex,
 ) -> CheckResult:
     bars = tables["bars"]
     bhav = tables.get("bhavcopy_bars")
+    name = "cross_source_bhavcopy"
+    if len(requested):
+        present = [] if bhav is None else bhav["date"]
+        missing = requested.difference(present)
+        if len(missing):
+            return _failure(
+                name,
+                f"missing requested NSE sessions: {missing.strftime('%Y-%m-%d').tolist()}",
+            )
     if bhav is None or bhav.empty:
         return CheckResult(
-            "cross_source_bhavcopy",
+            name,
             "warn",
             "no bhavcopy rows stored — official-source cross-check was skipped",
         )
-    instruments = tables.get("instruments")
-    universe = (
-        set(instruments["symbol"])
-        if instruments is not None and not instruments.empty
-        else set(bars["symbol"])
-    )
-    bhav_u = bhav.loc[bhav["symbol"].isin(universe) & bhav["close"].notna()].copy()
-    if bhav_u.empty:
-        return CheckResult(
-            "cross_source_bhavcopy",
-            "warn",
-            "bhavcopy has no rows for the universe symbols — nothing to cross-check",
-        )
-    bhav_u["split_factor_after"] = _future_split_factor(
-        bhav_u, tables.get("corporate_actions")
-    )
 
-    merged = bhav_u.merge(
-        bars.loc[:, ["symbol", "date", "close", "volume"]],
-        on=["symbol", "date"],
-        how="inner",
-        suffixes=("_bhav", "_yf"),
-    )
-    if merged.empty:
-        return CheckResult(
-            "cross_source_bhavcopy",
-            "warn",
-            "bhavcopy dates do not overlap with the stored bars — nothing to cross-check",
+    # Limit both sides to sessions covered by the official archive. Ignore
+    # unrelated scrips and other series trading under the same ticker.
+    official = bhav.loc[bhav["date"].between(bars.date.min(), bars.date.max())]
+    if official.empty:
+        return CheckResult(name, "warn", "no overlapping sessions")
+    yahoo = bars.loc[
+        bars.date.isin(official.date), ["symbol", "date", "close", "volume"]
+    ]
+    instruments = tables.get("instruments")
+    if instruments is not None and not instruments.empty:
+        official = official.merge(
+            instruments[["symbol", "series"]].drop_duplicates(), on=["symbol", "series"]
         )
+    else:
+        official = official.loc[
+            official.symbol.isin(bars.symbol) & official.series.eq("EQ")
+        ]
+    official = official.loc[official.close.notna()].copy()
+    official["split_factor_after"] = future_split_factor(
+        official, tables.get("corporate_actions")
+    )
+    merged = official.merge(
+        yahoo,
+        on=["symbol", "date"],
+        how="outer",
+        suffixes=("_bhav", "_yf"),
+        indicator=True,
+    )
+    gaps = merged.loc[merged["_merge"] != "both", ["symbol", "date", "_merge"]].copy()
+    if not gaps.empty:
+        gaps["missing_from"] = gaps.pop("_merge").map(
+            {"left_only": "Yahoo", "right_only": "NSE"}
+        )
+        return CheckResult(
+            name,
+            "fail",
+            f"{len(gaps)} unmatched rows for {sorted(gaps.symbol.unique())}",
+            gaps,
+        )
+    if merged.empty:
+        return CheckResult(name, "warn", "no comparable rows")
 
     expected_close = merged["close_bhav"] / merged["split_factor_after"]
     merged["close_diff_bps"] = (
@@ -1064,23 +1059,63 @@ def run_quality_checks(
 
     checks.append(_check_duplicates(tables))
     checks.append(_check_ohlc_sanity(tables))
-    checks.append(
-        _check_adjustment_consistency(
-            tables, factor_jump_threshold=factor_jump_threshold
-        )
+    manifest_path = store.raw_dir / "sync_manifest.json"
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf8"))
+        if manifest_path.exists()
+        else {}
     )
+    adjustment = _check_adjustment_consistency(
+        tables, factor_jump_threshold=factor_jump_threshold
+    )
+    counts = tables["corporate_actions"]["type"].value_counts()
+    for kind in ("split", "dividend"):
+        expected_count = manifest.get(f"n_{kind}s")
+        actual_count = counts.get(kind, 0)
+        if expected_count is not None and expected_count != actual_count:
+            adjustment.status = "fail"
+            adjustment.summary += (
+                f"; manifest expects {expected_count} {kind}s, found {actual_count}"
+            )
+    checks.append(adjustment)
     checks.append(
         _check_large_moves(tables["bars"], max_move=max_move, reviewed=reviewed_events)
     )
     checks.append(_check_calendar_alignment(tables, calendar))
-    checks.append(
-        _check_coverage(tables["bars"], calendar, max_missing_pct=max_missing_pct)
+    requested_count = manifest.get("bhavcopy_requested", 0)
+    coverage = _check_coverage(
+        tables["bars"], calendar, max_missing_pct=max_missing_pct
     )
+    instruments = tables["instruments"]
+    if instruments is None or instruments.empty:
+        coverage = _failure("coverage", "cannot verify universe without instruments")
+    else:
+        expected = set(instruments["symbol"])
+        actual = set(tables["bars"]["symbol"])
+        if expected != actual or len(expected) != manifest.get(
+            "n_symbols", len(expected)
+        ):
+            coverage = _failure(
+                "coverage",
+                f"universe mismatch ({len(expected)} instruments, {len(actual)} fetched), missing: {sorted(expected - actual)}, unexpected: {sorted(actual - expected)}",
+            )
+    checks.append(coverage)
     checks.append(_check_session_participation(tables["bars"], calendar))
-    checks.append(_check_index_coverage(tables["index_bars"], calendar))
+    checks.append(
+        _check_index_coverage(
+            tables["index_bars"],
+            calendar,
+            set(manifest.get("config", {}).get("indices", {})),
+        )
+    )
     checks.append(
         _check_cross_source(
-            tables, close_tolerance=close_tolerance, volume_tolerance=volume_tolerance
+            tables,
+            close_tolerance=close_tolerance,
+            volume_tolerance=volume_tolerance,
+            requested=calendar.sessions[-requested_count:]
+            if requested_count
+            else calendar.sessions[:0],
         )
     )
     return QualityReport(

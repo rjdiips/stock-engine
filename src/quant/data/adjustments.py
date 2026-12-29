@@ -1,27 +1,21 @@
-"""Price adjustment helpers.
+"""Convert vendor snapshot units to historical execution or signal units.
 
-Vocabulary (see docs/GLOSSARY.md):
-
-- *raw* OHLC in our store is split-adjusted but not dividend-adjusted
-  (Yahoo Finance's convention). Splits/bonuses are already baked in, so a 1:1
-  bonus does not show up as a fake 50% crash.
-- ``adj_close`` is adjusted for splits AND dividends: a total-return series.
-- The **total-return factor** is ``adj_close / close``. Multiplying raw OHLC by
-  this factor converts it to the total-return price space used for signals and
-  returns.
-
-Caveat: the factor is computed from the whole history (adjusted to the data
-snapshot date). For any earlier ``as_of`` date, later dividends only multiply
-the entire past series by a constant, so *ratios and returns* are unaffected;
-only absolute price thresholds would differ. This is documented in
-``DataPortal``.
+The low-level total-return helpers use the supplied adj_close as-is.
+Only the portal reconstructs the adjustment visible at a historical cutoff.
 """
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
-__all__ = ["total_return_factor", "to_total_return", "add_returns"]
+__all__ = [
+    "add_returns",
+    "future_split_factor",
+    "historical_bars",
+    "to_total_return",
+    "total_return_factor",
+]
 
 OHLC = ("open", "high", "low", "close")
 
@@ -56,4 +50,70 @@ def add_returns(bars: pd.DataFrame, *, price_col: str = "adj_close") -> pd.DataF
 
     out = bars.copy()
     out["return"] = out[price_col].pct_change(fill_method=None)
+    return out
+
+
+def future_split_factor(
+    frame: pd.DataFrame, actions: pd.DataFrame | None, entity_col: str = "symbol"
+) -> np.ndarray:
+    """Product of split ratios with ex-date strictly after each row's date.
+
+    Converts a raw bhavcopy price into Yahoo's split-adjusted units: raw / factor
+    (and raw volume into split-adjusted volume: raw * factor).
+    """
+
+    factors = np.ones(len(frame), dtype="float64")
+    if actions is None or actions.empty or frame.empty:
+        return factors
+    splits = actions.loc[actions["type"] == "split"]
+    if splits.empty:
+        return factors
+    dates = frame["date"].to_numpy(dtype="datetime64[ns]")
+    entities = frame[entity_col].to_numpy()
+    for symbol, grp in splits.sort_values(["symbol", "ex_date"]).groupby("symbol"):
+        mask = entities == symbol
+        if not mask.any():
+            continue
+        grp = grp.sort_values("ex_date")
+        ex_dates = grp["ex_date"].to_numpy(dtype="datetime64[ns]")
+        ratios = grp["value"].to_numpy(dtype="float64")
+        suffix = np.ones(len(ratios) + 1, dtype="float64")
+        suffix[:-1] = np.cumprod(ratios[::-1])[::-1]
+        pos = np.searchsorted(ex_dates, dates[mask], side="right")
+        factors[mask] = suffix[pos]
+    return factors
+
+
+def historical_bars(
+    bars: pd.DataFrame, actions: pd.DataFrame, *, adjusted: bool
+) -> pd.DataFrame:
+    """Input includes all history through query end. Only undo vendor units
+    with later splits. Rebuild dividend factors from visible events exclusively.
+    """
+    out = bars.sort_values(["symbol", "date"]).reset_index(drop=True)
+    if out.empty:
+        return out
+    splits = future_split_factor(out, actions)
+    # Signal prices and volumes use each symbol's last visible share units.
+    anchor = pd.Series(splits).groupby(out.symbol).transform("last")
+    dividends = (
+        actions.loc[actions.type == "dividend"]
+        .groupby(["symbol", "ex_date"])
+        .value.sum()
+    )
+    cash = dividends.reindex(
+        pd.MultiIndex.from_frame(out[["symbol", "date"]]), fill_value=0
+    ).to_numpy()
+    previous = out.groupby("symbol").close.shift()
+    # Ex-date cash scales strictly earlier prices, never the ex-date itself.
+    step = (1 - cash / previous).fillna(1)
+    if (step <= 0).any():
+        raise ValueError("Dividend exceeds previous close")
+    factors = step.groupby(out.symbol).shift(-1, fill_value=1)
+    factors = factors.iloc[::-1].groupby(out.symbol).cumprod().iloc[::-1]
+    out["adj_close"] = out.close * anchor * factors
+    scale = anchor * factors if adjusted else splits
+    for col in OHLC:
+        out[col] = out[col] * scale
+    out["volume"] = out.volume / (anchor if adjusted else splits)
     return out
