@@ -8,6 +8,13 @@ from quant.stage4 import release
 from quant.stage4.audit import authorized_release
 
 
+@pytest.fixture(autouse=True)
+def synthetic_registration(monkeypatch):
+    # Test fixture uses synthetic vintages without archived private runs.
+    monkeypatch.setattr(release, "verify", lambda **kwargs: verify())
+    monkeypatch.setattr("quant.stage4.verify", lambda **kwargs: verify())
+
+
 def test_registered_preparation_is_sealed_before_data(monkeypatch):
     monkeypatch.setattr(
         release, "inspect_vintage", lambda *a, **k: pytest.fail("read data")

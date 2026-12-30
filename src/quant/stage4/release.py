@@ -14,8 +14,8 @@ from quant.config import REPO_ROOT
 from quant.registration import DIGEST, verify
 from quant.walkforward import CONFIG
 
-from . import now, write_once
 from .audit import REHEARSAL, digest
+from .ledger import custody, now, write_once
 from .trust import ACCESS_DIGEST
 from .vintage import inspect_vintage, save
 
@@ -63,6 +63,7 @@ def admission(dry):
         or access["complete_window_available"] is not True
     ):
         raise ValueError("Missing authorization or incomplete window")
+    custody(access)
     return record, access | {"access_sha256": ACCESS_DIGEST}
 
 

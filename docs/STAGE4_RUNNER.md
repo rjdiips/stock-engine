@@ -73,6 +73,10 @@ is illustrative because the data were used to select the family and thresholds.
 
 ## Registered mode remains blocked
 
+The [M5.2 custody rules](M52.md#failure-and-custody-rules) require a durable
+external reservation before the local receipt and simulation. A missing
+external publication receipt requires manual review. Never retry a reserved run.
+
 The registered branch has a single family destination independent of run ID,
 `runs/stage4/<registration-id>/`. Its admission check runs before opening an
 extension. The runner has no trusted access or release digest. A clock change, a CLI

@@ -9,6 +9,9 @@ from quant.stage4.score import scored_paths, verdict
 
 
 def test_sealed_before_reading_inputs(monkeypatch):
+    from quant.registration import verify
+
+    monkeypatch.setattr("quant.stage4.verify", lambda **kwargs: verify())
     monkeypatch.setattr("quant.stage4.preflight", lambda *a: pytest.fail("market read"))
     with pytest.raises(ValueError, match="sealed"):
         run(dry_run=False)
@@ -128,6 +131,9 @@ def test_no_market_preflight_on_future_clock():
 
 
 def test_failed_preflight_has_no_reservation(monkeypatch, tmp_path):
+    from quant.registration import verify
+
+    monkeypatch.setattr("quant.stage4.verify", lambda **kwargs: verify())
     monkeypatch.setattr("quant.stage4.REPO_ROOT", tmp_path)
 
     def blocked(*args):

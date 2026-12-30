@@ -57,6 +57,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    ready = sub.add_parser(
+        "readiness", help="Verify the environment and sealed registration"
+    )
+    ready.add_argument(
+        "--development",
+        action="store_true",
+        help="Also check the bounded development inputs and replay",
+    )
+    ready.set_defaults(func=cmd_readiness)
+
     walk = sub.add_parser("walk-forward", help="run the frozen M5 development protocol")
     walk.add_argument("--output", type=Path, required=True)
     walk.set_defaults(func=cmd_walk_forward)
@@ -273,6 +283,18 @@ def cmd_tri(args):
         ParquetStore(args.data_dir or DEFAULT_DATA_DIR), args.start, args.end
     )
     print(f"Verified daily TRI: {path}")
+    return EXIT_OK
+
+
+def cmd_readiness(args):
+    import json
+
+    from quant.ops.environment import readiness
+
+    try:
+        print(json.dumps(readiness(development=args.development), indent=2))
+    except OSError as exc:
+        raise ConfigError(str(exc)) from exc
     return EXIT_OK
 
 

@@ -1,9 +1,9 @@
 """Joint Stage 4 evaluation. Only a development rehearsal is enabled in v1."""
 
 import json
-import os
 import shutil
 import sys
+from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,27 +34,67 @@ from .audit import (
     preflight,
     reconcile,
 )
+from .ledger import custody
+from .ledger import now as now
+from .ledger import write_once as write_once
 from .score import score, verdict
 
 
-def write_once(path, content):
-    with path.open("x", encoding="utf8") as f:
-        json.dump(content, f, indent=2, allow_nan=False)
-        f.flush()
-        os.fsync(f.fileno())
+def verify_payload(stage, record):
+    """Require both roles and every diagnostic before making results visible."""
+    expected = {"summary.json", "report.html"}
+    roles = record["roles"]
+    for role in roles:
+        expected.update(f"{role}/{name}.csv" for name in ("paths", "returns"))
+        for scenario in ("gross", "net", "stress"):
+            expected.update(
+                f"{role}/{scenario}/{name}.csv"
+                for name in (
+                    "daily",
+                    "fifo",
+                    "ledger",
+                    "orders",
+                    "orders_rejected",
+                    "rights",
+                    "splits",
+                )
+            )
+    actual = {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()}
+    if actual != expected or any(
+        (stage / n).stat().st_size == 0 or (stage / n).resolve() != stage.resolve() / n
+        for n in expected
+    ):
+        raise ValueError("Incomplete joint publication")
+    summary = json.loads((stage / "summary.json").read_bytes())
+    if (
+        summary["mode"] != record["mode"]
+        or {r: v["experiment"] for r, v in summary["roles"].items()} != roles
+    ):
+        raise ValueError("Report scope differs from reservation")
 
 
-def now():
-    return datetime.now(UTC).isoformat()
-
-
-def reserve_and_publish(root, record, evaluate):
-    """An exclusive reservation survives failure or interruption. Never reuse it."""
-    write_once(root / "reserved.json", record | {"reserved_utc": now()})
+def reserve_and_publish(root, record, evaluate, *, ledger=None):
+    """The first durable exclusive record is the irreversible boundary."""
+    if (
+        record.get("real_look_consumed") or record.get("mode") == "stage4"
+    ) and ledger is None:
+        raise ValueError("External reservation required")
+    reservation = record | {"reserved_utc": now()}
+    authority = root if ledger is None else ledger
+    if ledger is not None and (
+        ledger == root
+        or any((ledger / name).exists() for name in ("invalid.json", "published.json"))
+    ):
+        raise FileExistsError("Invalid or already used custody directory")
+    write_once(authority / "reserved.json", reservation)
     stage = root / ".private"
     try:
+        if ledger is not None:
+            write_once(root / "reserved.json", reservation)
         stage.mkdir(mode=0o700)
         evaluate(stage)
+        if "roles" in record:
+            verify_payload(stage, record)
         checksums = {
             p.relative_to(stage).as_posix(): digest(p)
             for p in sorted(stage.rglob("*"))
@@ -64,15 +104,26 @@ def reserve_and_publish(root, record, evaluate):
             stage / "completed.json",
             {"id": record["id"], "completed_utc": now(), "files": checksums},
         )
-        if (root / "results").exists():
-            raise FileExistsError("Cannot replace results")
+        if (root / "results").exists() or (authority / "invalid.json").exists():
+            raise FileExistsError("Cannot publish or replace results")
         stage.rename(root / "results")
     except BaseException as exc:
-        write_once(
-            root / "invalid.json",
-            {"id": record["id"], "failed_utc": now(), "error": type(exc).__name__},
-        )
+        failure = {"id": record["id"], "failed_utc": now(), "error": type(exc).__name__}
+        for path in {root, authority}:
+            with suppress(OSError):
+                write_once(path / "invalid.json", failure)
         raise
+    # If this final receipt fails, the reservation remains consumed. Never
+    # classify an already published report as an unpublished simulation.
+    if ledger is not None:
+        write_once(
+            ledger / "published.json",
+            {
+                "id": record["id"],
+                "published_utc": now(),
+                "manifest_sha256": digest(root / "results/completed.json"),
+            },
+        )
 
 
 def save_book(book, out, i, scenario, reference):
@@ -224,6 +275,7 @@ def run(*, dry_run=False, release_id=None):
     ):
         raise ValueError("Unexpected registration state")
     run_id = uuid4().hex
+    ledger = None
     if dry_run is True:
         window, release = REHEARSAL, None
         if release_id is not None:
@@ -235,6 +287,7 @@ def run(*, dry_run=False, release_id=None):
         if release_id is not None:
             raise ValueError("Registered release selection is fixed")
         release = authorized_release(record, datetime.now(UTC).date())
+        ledger = custody(release["access"])
         window = Window.registered(record)
         # One canonical family location, independent of user-supplied paths or run ID.
         root = REPO_ROOT / "runs" / "stage4" / record["id"]
@@ -244,6 +297,10 @@ def run(*, dry_run=False, release_id=None):
             )
     prepared = preflight(record, window, release)
     verify_prefix(prepared, record)
+    if ledger is not None:
+        custody(release["access"])
+    if root.resolve() != root:
+        raise ValueError("Redirected execution directory")
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     metadata = {
         "id": run_id,
@@ -265,6 +322,9 @@ def run(*, dry_run=False, release_id=None):
         },
     }
     reserve_and_publish(
-        root, metadata, lambda stage: evaluate_pair(stage, prepared, window, record)
+        root,
+        metadata,
+        lambda stage: evaluate_pair(stage, prepared, window, record),
+        ledger=ledger,
     )
     return root / "results"

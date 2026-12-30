@@ -1,0 +1,25 @@
+name: Sealed development checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/configs/benchmarks/
+            !/configs/universes/
+            !/configs/data_events.toml
+            !/tests/fixtures/
+      - run: python -m pip install uv==0.13.7 ruff==0.17.2
+      - run: uv sync --locked
+      - run: uv sync --locked --check --offline
+      - run: ruff check src/quant/ops src/quant/stage4 src/quant/m51 tools/ci.py tests/test_ops.py
+      - run: ruff format --check src/quant/ops src/quant/stage4 src/quant/m51 tools/ci.py tests/test_ops.py
+      - run: uv run --no-sync --offline python tools/ci.py

@@ -746,3 +746,14 @@ non-net FIFO files differed by less than 3e-26 share under exact arithmetic.
 Both complete net books and the joint summary matched byte for byte.
 Independent checks reconciled all 8,892 book-days. There was no change to
 basis, cash, NAV or the statistical conclusions. No family look was used.
+
+## M5.2 | Offline recovery and isolation rehearsal
+
+[Operations guide and recovery checksums](M52.md). Restored the 1,787
+development inputs into two new workspaces on the same Windows host and
+rebuilt each environment from the local package cache. The first reproduced
+all 15 cutoffs and 50 robustness scenarios. The isolated rehearsal at
+`runs/m52/isolated/runs/stage4-dry/ed38cebbc0bb4a3e92c2700dd87643db/`
+matched all 48 published M5.1 payload hashes. Duplicate reservations, worker
+termination and publication failures were exercised on synthetic inputs.
+No registered evaluation, authorization, custody provisioning or gate change.

@@ -258,8 +258,10 @@ def test_line_endings_preserve_exact_locked_hashes(tmp_path):
 
 def test_prefix_drift_occurs_before_any_reservation(tmp_path, monkeypatch):
     from quant import stage4
+    from quant.registration import verify
 
-    monkeypatch.setattr(stage4, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr("quant.stage4.verify", lambda **kwargs: verify())
+    monkeypatch.setattr("quant.stage4.REPO_ROOT", tmp_path)
     monkeypatch.setattr(stage4, "preflight", lambda *a: object())
 
     def fail(*args, **kwargs):

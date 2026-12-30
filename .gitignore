@@ -3,6 +3,8 @@
 /data/
 /runs/
 /reports/
+/.development-restore.json
+/development*.zip
 *.parquet
 *.feather
 

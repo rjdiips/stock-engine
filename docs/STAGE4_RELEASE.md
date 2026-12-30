@@ -68,7 +68,9 @@ Under `runs/stage4-vintages/dry/<id>/` inspect the following files.
 ## Registered access remains disabled
 
 No command generates authorization, edits pins, builds an extension or
-installs a release. Both pins in `src/quant/stage4/trust.py` are unset.
+installs a release. Both pins in `src/quant/stage4/trust.py` are unset. M5.2 also requires an
+[independent custody directory](M52.md#failure-and-custody-rules) bound by
+`custody_root` and `custody_sha256` in the separately pinned access record.
 The following describes the future operator handoff only.
 
 - After the complete registered window and explicit permission, an independent

@@ -18,21 +18,22 @@ English.
 - [x] **M4** — [Historical universe and calendar](docs/UNIVERSE.md), [twelve development screens](docs/RESEARCH_LOG.md)
 - [x] **M5** — [Development walk-forward tests and significance](docs/REPORTS.md#m5-walk-forward-evaluation) · [Stage 4 registration sealed](docs/HOLDOUT.md) · [Development rehearsal](docs/STAGE4_RUNNER.md) | [Data vintage and release review](docs/STAGE4_RELEASE.md)
 - [x] **M5.1** — [Audit corrections and development replication](docs/M51.md)
+- [x] **M5.2** — [Reproducible environments, CI, backup, recovery and execution isolation](docs/M52.md)
 - [ ] **M6+** — Intraday, F&O shorting, paper trading, alt data (only if justified)
 
 ## Quick start
 
-Requires [`uv`](https://docs.astral.sh/uv/); Python 3.12 is pinned in `.python-version`.
+Use [uv](https://docs.astral.sh/uv/) 0.13.7 with CPython 3.12.16.
 
 ```powershell
-uv sync                    # create the environment and install dependencies
-uv run python -m quant.registration
-uv run pytest --deselect=tests/test_metrics.py::test_official_year
+uv sync --locked
+uv run --no-sync quant readiness
+uv run --no-sync python tools/ci.py
 ```
 
 While Stage 4 is sealed, use the [M5.1 development workflow](docs/M51.md).
 It requires the original local development inputs and does not download data.
-The excluded test reads a later-year reference. Ordinary commands against
+The [CI suite](docs/M52.md) omits repository market fixtures and later-year references. Ordinary commands against
 the shared market cache are blocked. Earlier milestone guides describe the
 original environment and should not be used to refresh data while sealed.
 
