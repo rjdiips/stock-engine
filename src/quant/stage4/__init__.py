@@ -6,17 +6,20 @@ import shutil
 import sys
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import numpy as np
 import pandas as pd
 
 from quant.config import REPO_ROOT
-from quant.engine import run_backtest
 from quant.engine.broker import Order, Rejection
 from quant.engine.experiment import write_csv
 from quant.engine.portfolio import Daily, Disposal, Entry, Split
 from quant.engine.rights import Claim
+from quant.m51.checks import verify_claims, verify_disposals
+from quant.m51.engine import NativePortal, run_backtest
 from quant.metrics.analysis import ScaledFees
 from quant.registration import DIGEST, RECORD, verify
 from quant.strategies import Signal
@@ -28,7 +31,6 @@ from .audit import (
     authorized_release,
     check_prefix,
     digest,
-    marks,
     preflight,
     reconcile,
 )
@@ -112,16 +114,18 @@ def check_rehearsal(stats, i):
             raise ValueError("Development bootstrap mismatch")
 
 
-def evaluate_pair(stage, prepared, window, record):
+def replay_books(stage, prepared, record, *, prefix):
     store, rights, tri, roles, _ = prepared
-    prices = marks(store, tri.index[-1])
+    if prefix:
+        tri = tri.loc[: record["window"]["anchor"]]
+        if tri.empty or str(tri.index[-1].date()) != record["window"]["anchor"]:
+            raise ValueError("Missing development anchor")
+    portal = NativePortal(store, tri.index[-1])
+    prices = {d: data[1] for d, data in portal._execution().items()}
     exceptions = {}
-    for e in pd.read_csv(
-        store.root / "exceptions.csv", parse_dates=["date"]
-    ).itertuples():
+    for e in store.exceptions.itertuples():
         if "rights" not in e.subject.lower():
             exceptions.setdefault(e.date, []).append(e.symbol)
-    summary = {}
     for role, (i, cfg, settings, costs, reference) in roles.items():
         output = stage / role
         output.mkdir()
@@ -135,7 +139,7 @@ def evaluate_pair(stage, prepared, window, record):
                 impact_bps=settings.impact_bps * factor,
             )
             book = run_backtest(
-                store,
+                portal,
                 Signal(cfg["strategy"]),
                 options,
                 rights=rights,
@@ -151,7 +155,24 @@ def evaluate_pair(stage, prepared, window, record):
             ):
                 raise ValueError("Incomplete session coverage")
             reconcile(book, options, prices, exceptions)
+            verify_disposals(book, ScaledFees(costs, factor))
+            verify_claims(book, rights, prices, options, ScaledFees(costs, factor))
             books[name] = book
+        yield role, i, books, prices, tri, output
+
+
+def verify_prefix(prepared, record):
+    """Run the original development span only, before the reservation boundary."""
+    with TemporaryDirectory() as tmp:
+        for _ in replay_books(Path(tmp), prepared, record, prefix=True):
+            pass
+
+
+def evaluate_pair(stage, prepared, window, record):
+    summary = {}
+    for role, i, books, prices, tri, output in replay_books(
+        stage, prepared, record, prefix=False
+    ):
         summary[role] = score(books, tri, window, prices, output)
         summary[role]["experiment"] = record["roles"][role]
         if window.dry_run:
@@ -222,6 +243,7 @@ def run(*, dry_run=False, release_id=None):
                 "Family evaluation already reserved or pending review"
             )
     prepared = preflight(record, window, release)
+    verify_prefix(prepared, record)
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     metadata = {
         "id": run_id,
@@ -229,6 +251,7 @@ def run(*, dry_run=False, release_id=None):
         "mode": "development_rehearsal" if window.dry_run else "stage4",
         "authorization": "dry run only" if window.dry_run else release,
         "vintage_release": release,
+        "development_prefix_verified": True,
         "real_look_consumed": not window.dry_run,
         "destination": str(root / "results"),
         "window": asdict(window),

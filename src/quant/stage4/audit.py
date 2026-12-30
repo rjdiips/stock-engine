@@ -12,10 +12,10 @@ import pandas as pd
 
 from quant.config import REPO_ROOT
 from quant.data.pit import PITStore
-from quant.data.portal import DataPortal
 from quant.engine import CostModel, Settings
 from quant.engine.costs import ZERO, money
 from quant.engine.rights import load_rights
+from quant.m51.engine import ratio_of
 from quant.registration import DIGEST
 from quant.walkforward import CONFIG, archive
 
@@ -79,9 +79,20 @@ def check_prefix(new, old, cutoff):
             raise ValueError(f"Development replay changed: {old.name}")
 
 
-def check_calendar(dates, window):
+DEVELOPMENT_SESSIONS = (
+    "c2a4ac4cba045bf98bbf9b708f5095bc31c6d4bd90622b7d8b38a1d1c284cb42"
+)
+
+
+def session_digest(dates):
+    return sha256("\n".join(dates.strftime("%Y-%m-%d")).encode()).hexdigest()
+
+
+def check_calendar(dates, window, expected=None):
     if (
         dates.empty
+        or session_digest(dates[dates.year <= 2021]) != DEVELOPMENT_SESSIONS
+        or (not window.dry_run and session_digest(dates) != expected)
         or not dates.is_unique
         or not dates.is_monotonic_increasing
         or dates[0] != pd.Timestamp("2015-01-01")
@@ -177,7 +188,13 @@ def preflight(record, window, release=None):
         validate_scope(release, record, window.dry_run)
         if digest(root / "pit.json") != release["pit_sha256"]:
             raise ValueError("Snapshot vintage mismatch")
-    return _inspect_inputs(record, window, root, release)
+    prepared = _inspect_inputs(record, window, root, release)
+    from .vintage import notice_audit
+
+    store, _, tri, _, metadata = prepared
+    notices = notice_audit(store, tri.index)
+    metadata["notices_reviewed"] = len(notices["review"])
+    return prepared
 
 
 def _inspect_inputs(record, window, root, release=None):
@@ -207,12 +224,36 @@ def _inspect_inputs(record, window, root, release=None):
             raise ValueError(f"Snapshot drift: {name}")
     store = PITStore(root)
     dates = pd.DatetimeIndex(store.read("calendar").date)
-    check_calendar(dates, window)
+    expected = None
+    if not window.dry_run:
+        from .release import admission
+
+        _, access = admission(False)
+        expected = access["sessions_sha256"]
+    check_calendar(dates, window, expected)
     tri, tri_hash = read_levels(
         store.raw_dir / "nifty50_tri.csv", dates, standalone=not window.dry_run
     )
     validate_panel(store, dates)
-    rights = load_rights(store, REPO_ROOT / "data/raw/equities")
+    exception_file = root / "exceptions.csv"
+    raw = exception_file.read_bytes()
+    if sha256(raw).hexdigest() != pit["checksums"]["exceptions.csv"]:
+        raise ValueError("Exception inventory changed")
+    store.exceptions = pd.read_csv(io.BytesIO(raw), parse_dates=["date"])
+    if not store.exceptions.date.isin(dates).all():
+        raise ValueError("Off-calendar exception")
+    # The frozen rights loader expects a filesystem path. Give it a private
+    # copy of the same verified bytes used by held-event checks.
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace
+
+    with TemporaryDirectory() as tmp:
+        (Path(tmp) / "exceptions.csv").write_bytes(raw)
+        rights = load_rights(
+            SimpleNamespace(root=Path(tmp), read=store.read),
+            REPO_ROOT / "data/raw/equities",
+        )
     cutoff = pd.Timestamp(record["window"]["anchor"])
     if release is not None and (
         tri_hash != release["tri_sha256"]
@@ -269,14 +310,6 @@ def _inspect_inputs(record, window, root, release=None):
     return store, rights, tri, inputs, metadata
 
 
-def marks(store, end):
-    bars = DataPortal(store, end).bars()
-    return {
-        day: {r.symbol: money(r.close) for r in frame.itertuples()}
-        for day, frame in bars.groupby("date")
-    }
-
-
 def reconcile(result, settings, prices, exceptions):
     cash = money(settings.capital)
     pending = ZERO
@@ -298,9 +331,20 @@ def reconcile(result, settings, prices, exceptions):
         for split in splits.get(d.date, ()):
             if positions.get(split.symbol, 0) != split.before:
                 raise ValueError("Split quantity mismatch")
+            if split.after != int(split.before * ratio_of(split.ratio)):
+                raise ValueError("Incorrect split award")
             if split.after:
                 positions[split.symbol] = split.after
         while entry is not None and entry.date == d.date:
+            gross = money(entry.qty * entry.price)
+            signed = -gross if entry.side == "buy" else gross
+            if (
+                entry.qty <= 0
+                or entry.price <= 0
+                or gross != entry.gross
+                or entry.net_cash_flow != signed - entry.fees.total
+            ):
+                raise ValueError("Invalid ledger cash flow")
             if entry.side in ("buy", "sell"):
                 qty = positions.get(entry.symbol, 0) + (
                     entry.qty if entry.side == "buy" else -entry.qty

@@ -120,6 +120,6 @@ def render(stage, summary):
     <h3>Paired bootstrap</h3>{table(["Role", "95% Sharpe gap interval", "One-sided p"], gaps)}
     <p>10,000 circular draws of ten sessions. Comparison statistics are descriptive. The registered rule tests positive net return and consistency with development estimates. A pass does not establish superior Sharpe.</p></section>
     {"".join(details)}
-    <section><h2>Scope and limits</h2><p>The cash mix resets each January to the preceding two years’ mean scored equity exposure. Regimes group days following drawdowns below 5%, from 5% through 10%, and above 10%. Orders use simulated opening fills and proxy fees. Unquoted reviewed rights lapse. Corporate-action price effects can still affect rankings.</p>
+    <section><h2>Scope and limits</h2><p>The mix sets its target each January from the preceding two years’ mean scored exposure and rebalances daily without costs. Regimes group days following drawdowns below 5%, from 5% through 10%, and above 10%. Orders use simulated opening fills and proxy fees. Unquoted reviewed rights lapse. Corporate-action price effects can still affect rankings.</p>
     <a href="summary.json">Full statistics</a> · <a href="completed.json">Artifact checksums</a></section></main></html>"""
     (stage / "report.html").write_text(html, encoding="utf8")

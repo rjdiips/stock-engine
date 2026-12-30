@@ -277,17 +277,17 @@ def cmd_tri(args):
 
 
 def cmd_walk_forward(args):
-    from quant.walkforward import run
+    from quant.m51.validation import validate
 
     try:
-        run(args.output)
+        validate(args.output, robustness=False)
     except OSError as exc:
         raise ConfigError(str(exc)) from exc
     return EXIT_OK
 
 
 def cmd_backtest(args):
-    from quant.engine.experiment import experiment
+    from quant.m51.basket import experiment
 
     try:
         experiment(
@@ -305,6 +305,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command in ("data", "backtest"):
+            root = (args.data_dir or DEFAULT_DATA_DIR).resolve()
+            if root.is_relative_to(DEFAULT_DATA_DIR.resolve()) or args.func in (
+                cmd_sync,
+                cmd_pit,
+            ):
+                raise ConfigError(
+                    "Shared and mixed-year data operations are sealed. Use quant walk-forward or python -m quant.m51 for development."
+                )
         return int(args.func(args))
     except (ConfigError, TableMissingError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)

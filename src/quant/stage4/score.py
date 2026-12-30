@@ -3,8 +3,8 @@
 import numpy as np
 import pandas as pd
 
+from quant.m51.statistics import paired_blocks
 from quant.metrics.performance import performance
-from quant.metrics.significance import paired_blocks
 from quant.registration import classify_primary
 from quant.robustness import regimes
 from quant.walkforward import annual_sharpe

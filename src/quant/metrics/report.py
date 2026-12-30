@@ -267,6 +267,12 @@ def render(out):
     if "rights" in s:
         caveat = "Historical membership. Reviewed rights use simulated sales or lapse. Schemes of arrangement remain unmodelled. Fees and taxes are proxies."
         rights_note = f"""<section><h2>Rights entitlements</h2><p>Net RE sale proceeds {cash(s["rights"]["net_proceeds"])}. Lapsed tranches {s["rights"]["lapsed_tranches"]}. Claims count toward exposure until disposal. Rights proceeds are excluded from stock FIFO profit and the tax estimate. See <a href="rights.csv">rights ledger</a>.</p></section>"""
+    reference = (
+        f"""    <h3>Independent check · NIFTY 50 TRI, calendar 2025</h3>
+    <p>Compounding 12 published monthly returns yields {ref["computed"]:.4%} against <a href="{ref["source"]}">NSE’s annual figure of {pct(ref["published"])}</a>. Difference {ref["error_bps"]:.2f} bp.{check} This check uses the full calendar year.</p>"""
+        if ref
+        else ""
+    )
     html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>NSE delivery · {s["first"]} to {s["last"]}</title><style>{CSS}</style><main>
     <header><small>NSE EQUITIES &nbsp;/&nbsp; RESEARCH</small><h1>{title}</h1>
@@ -289,7 +295,6 @@ def render(out):
     <div class="pair">{fees}{trades}</div></section>
     <section><h2>Post-tax estimate</h2>{tax}<p>Listed-equity scenario with STT added back. Net realized gains by April–March year, {pct(policy["short_rate"])} short-term and {pct(policy["long_rate"])} long-term above {cash(policy["long_exemption"])}, plus {pct(policy["cess"])} cess. No carry-forward, surcharge, other income, dividend tax or sale of remaining holdings. Earlier fee and tax rates are proxies.</p></section>
     <section><h2>Uncertainty</h2>{ci}<p>1,000 circular resamples of 10-session blocks for periods with 20 or more returns. Deflated Sharpe probability {pct(s["deflated_sharpe"])} · {s["trial_count"]} trial Sharpes supplied. A dash marks unavailable or undefined values.</p>
-    <h3>Independent check · NIFTY 50 TRI, calendar 2025</h3>
-    <p>Compounding 12 published monthly returns yields {ref["computed"]:.4%} against <a href="{ref["source"]}">NSE’s annual figure of {pct(ref["published"])}</a>. Difference {ref["error_bps"]:.2f} bp.{check} This check uses the full calendar year.</p></section>
+    {reference}</section>
     <footer>Research simulation · Prices in INR · Net results include slippage and fees before tax.</footer></main></html>"""
     (out / "report.html").write_text(html, encoding="utf8")

@@ -99,7 +99,7 @@ def render(out, summary, rows, paths):
     <p>10,000 paired circular resamples of ten sessions. The one-sided centered test measures Sharpe improvement over TRI. Holm adjusts for the three comparisons. Intervals are marginal.</p>
     <p>Deflated Sharpe (DSR) compares against an estimated selection hurdle using seven related trials. Their similar Sharpes produce a low hurdle. DSR does not measure index outperformance.</p>
     <p class="warning">M4 used these dates during strategy design. This retrospective check cannot establish performance on unseen data. The holdout remains sealed.</p></section>
-    <section><h2>Calendar folds</h2><p>Each mix uses the previous two calendar years’ mean scored exposure to TRI, with remaining capital in zero-yield cash. The initial 252 sessions warm up the signal. There is no refitting.</p>
+    <section><h2>Calendar folds</h2><p>Each mix uses the previous two calendar years’ mean scored exposure to TRI, with remaining capital in zero-yield cash. Targets reset annually with costless daily rebalancing. The initial 252 sessions warm up the signal. There is no refitting.</p>
     {table(["EXP", "Year", "Mix weight", "Gross", "Net", "2×", "TRI", "Mix", "Sharpe", "TRI Sharpe", "Win"], annual)}</section>
     <section><h2>Does the Sharpe advantage depend on one year?</h2>
     <p>Each column omits the indicated year from the joined returns without changing any orders. Negative values favor TRI.</p>

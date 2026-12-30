@@ -40,7 +40,7 @@ Under `runs/stage4-vintages/dry/<id>/` inspect the following files.
 | File | Evidence |
 | --- | --- |
 | `inputs.zip` | Dated equity archives, annual action files, PIT manifest and tables, exceptions, bounded TRI and Python source excluding the independent pins |
-| `inventory.json` | SHA-256 by source, table and code file |
+| `inventory.json` | SHA-256 by source, table and code file, plus mapped notices and dispositions |
 | `vintage.json` | Scope, roles, destination, inventory and archive hashes, calendar counts, benchmark and rights hashes, exception dispositions |
 | `review.json` | Reviewer, UTC time, rationale, decision and exact vintage digest |
 | `release.json` | Access evidence, scoped approval, review digest and runner input hashes |
@@ -75,7 +75,8 @@ The following describes the future operator handoff only.
   operator would archive the authorization in `configs/experiments/stage4-access.json`
   and pin its exact SHA-256 as `ACCESS_DIGEST`. Required fields are the original
   `registration` digest, exact `roles` and `window`, `dry_run=false`,
-  `authorized=true`, `complete_window_available=true`, the written
+  `authorized=true`, `complete_window_available=true`, an independently reviewed
+  full-calendar `sessions_sha256` as described in [M5.1](M51.md), the written
   `authorization` and ISO `authorized_on` after the window and no later than today.
 - Registered preparation requires a separately prepared `data/pit_stage4`
   with a standalone benchmark ending at the last session. Registered cases

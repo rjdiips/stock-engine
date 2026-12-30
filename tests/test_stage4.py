@@ -93,12 +93,23 @@ def test_prefix_must_match_even_if_final_nav_matches(tmp_path):
         check_prefix(new, old, "2019-12-31")
 
 
-def test_missing_or_incomplete_windows_are_blocked():
-    from quant.stage4.audit import REHEARSAL, check_calendar
+def test_missing_or_incomplete_windows_are_blocked(monkeypatch):
+    from quant.stage4.audit import REHEARSAL, check_calendar, session_digest
 
     dates = pd.bdate_range("2015-01-01", "2021-12-31")
+    with pytest.raises(ValueError):
+        check_calendar(dates, REHEARSAL)
+    monkeypatch.setattr(
+        "quant.stage4.audit.DEVELOPMENT_SESSIONS", session_digest(dates)
+    )
     check_calendar(dates, REHEARSAL)
-    for bad in [dates[:-10], dates[1:], dates[::-1], dates.append(dates[-1:])]:
+    for bad in [
+        dates.delete(620),
+        dates[:-10],
+        dates[1:],
+        dates[::-1],
+        dates.append(dates[-1:]),
+    ]:
         with pytest.raises(ValueError):
             check_calendar(bad, REHEARSAL)
 

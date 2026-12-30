@@ -96,7 +96,7 @@ Run from the repo root with the existing development snapshot and archived
 M4 inputs. Choose a new output directory for each replay.
 
 ```powershell
-uv run quant walk-forward --output runs/m5-development
+uv run quant walk-forward --output runs/m51-folds
 ```
 
 The [locked inputs](../configs/experiments/m5.json) include original M4 run
@@ -141,16 +141,16 @@ Use the same local inputs as the walk-forward runner. From the repository root,
 choose a fresh output directory and run
 
 ```powershell
-uv run python -m quant.robustness --output runs/m5-robustness-replay --workers 4
+uv run python -m quant.m51 --output runs/m51-repeat
 ```
 
-Use fewer workers to reduce peak memory. The runner checks the locked M5
+The [supplement](M51.md) runs sequentially with shared, date-capped inputs. It checks the locked M5
 files and the M4 rights manifests before replay. It generates separate holdings
 and cash paths for every scenario from inception. Scoring joins the same five
 annual folds, including the return from the last 2016 close. The initial
 warm-up, PIT roster and 2021 cutoff are fixed.
 
-- `manifest.json` records inputs, code hashes and the full one-factor grid.
+- `manifest.json` records inputs, code hashes and original protocol. Grid outputs are under `robustness/`.
   Each named daily CSV contains values from the first scored M4 close,
   including the 2016 history needed for the initial mix weight.
 - `summary.csv` reports compounded pre-tax returns and annualized risk.
@@ -161,7 +161,7 @@ warm-up, PIT roster and 2021 cutoff are fixed.
 - `folds.csv` and `regimes.csv` give annual and conditional results. Regime
   returns compound only the sessions in the group and do not form a
   separately tradable strategy. `events.csv` records affected holdings at
-  prior closes and their rights treatment or unmodelled status.
+  prior closes and their rights treatment. Unmodelled holdings stop validation.
 - `evidence.json` records daily output hashes, 29 distinct signal trial Sharpes
   and updated deflated Sharpe probabilities. As in the previous evaluation,
   these are selection diagnostics. There is no fresh test sample. Replays,

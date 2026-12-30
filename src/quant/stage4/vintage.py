@@ -6,10 +6,12 @@ from hashlib import sha256
 import pandas as pd
 
 from quant.config import REPO_ROOT
+from quant.data.adjustments import future_split_factor
 from quant.data.archive import parse_archive
-from quant.data.pit import actions_for, normalise_bars
+from quant.data.pit import normalise_bars
 from quant.data.schema import coerce_table
 from quant.data.universe import membership
+from quant.m51.actions import checked_actions
 
 from .audit import REHEARSAL, Window, _inspect_inputs, digest, tri_prefix
 
@@ -54,7 +56,7 @@ def rebuild(store, dates, read):
             for y in dates.year.unique()
         ]
     )
-    actions, other = actions_for(bars, records)
+    actions, other, audit = checked_actions(bars, records)
     scaled, events = normalise_bars(bars, actions)
     for name, frame in [("bars", scaled), ("corporate_actions", events)]:
         compare(name, coerce_table(name, frame), store.read(name))
@@ -62,6 +64,38 @@ def rebuild(store, dates, read):
         store.root / "exceptions.csv"
     ).read_text(encoding="utf8"):
         raise ValueError("Source reconstruction differs for exceptions")
+    return audit
+
+
+def notice_audit(store, dates):
+    roster = pd.read_parquet(
+        store.root / "membership.parquet", columns=["date", "symbol", "isin", "series"]
+    )
+    panel = roster[
+        roster.symbol.isin(store.read("bars").symbol)
+        & roster.series.isin(["EQ", "BE", "BZ"])
+    ]
+    records = pd.concat(
+        [
+            pd.read_json(REPO_ROOT / "data/raw/equities" / f"actions-{y}.json")
+            for y in dates.year.unique()
+        ]
+    )
+    actions, other, notices = checked_actions(panel, records)
+    # Only the dividend units change in the stored event table.
+
+    events = actions.copy()
+    div = events.type == "dividend"
+    events.loc[div, "value"] /= future_split_factor(
+        events.loc[div].rename(columns={"ex_date": "date"}), events
+    )
+    compare(
+        "corporate_actions",
+        coerce_table("corporate_actions", events),
+        store.read("corporate_actions"),
+    )
+    compare("exceptions", other, store.exceptions)
+    return notices
 
 
 def inspect_vintage(record, dry_run, *, archive=None):
@@ -83,15 +117,17 @@ def inspect_vintage(record, dry_run, *, archive=None):
         return raw
 
     if archive is not None:
-        rebuild(store, dates, read)
+        notices = rebuild(store, dates, read)
     else:
         for day in dates:
             read(f"{day:%Y%m%d}.zip")
         for year in dates.year.unique():
             read(f"actions-{year}.json")
+        notices = notice_audit(store, dates)
     if any(sources.get(k) != v for k, v in rights.archives.items()):
         raise ValueError("Rights evidence changed")
-    exceptions = pd.read_csv(root / "exceptions.csv")
+    exceptions = store.exceptions.copy()
+    exceptions["date"] = exceptions.date.dt.strftime("%Y-%m-%d")
     offers = {
         (o.parent, str(o.ex_date.date())): (
             "listed entitlement" if o.symbol else "lapse"
@@ -129,6 +165,7 @@ def inspect_vintage(record, dry_run, *, archive=None):
     }
     inventory = {
         "sources": sources,
+        "notices": notices,
         "snapshot": {
             key: pit["checksums"][key]
             for key in (

@@ -724,3 +724,25 @@ The joint replay `runs/stage4-dry/6d74c666248a4cf49790c4a63e40398b/`
 recorded this case and reproduced all 48 published payload files byte for byte
 against the preceding rehearsal. No new evidence for promotion. Both trusted
 pins remain unset. Zero family looks consumed.
+
+## M5.1 | Development-only audit remediation
+
+The [supplement](M51.md) leaves the registered implementation and all settings
+frozen. The run at `runs/m51-verified/` reproduced the five development cutoffs
+for each of EXP-010, EXP-011 and EXP-012. The statistics and annual folds matched.
+All 50 robustness path hashes, scenario summaries, regimes, event records and
+deflated Sharpe evidence matched the original grid.
+
+Simulated case `957329c38498432b8f335fa28eee9cf9` reconciled 945 relevant
+notices. There were 708 dividend-only, 42 share-only and five combined notices,
+16 exceptions, 172 meetings or voluntary buybacks and two documented exclusions
+outside the execution ticker history. The resulting 760 actions match the PIT.
+
+Development rehearsal `runs/stage4-dry/05f300309dfc466d9e14237eece6753d/`
+verified all six development prefixes before reservation. Of 48 published files,
+45 were byte-identical to the prior rehearsal. HTML now clarifies daily
+rebalancing of the cash mix. Three fractional disposal quantities in two
+non-net FIFO files differed by less than 3e-26 share under exact arithmetic.
+Both complete net books and the joint summary matched byte for byte.
+Independent checks reconciled all 8,892 book-days. There was no change to
+basis, cash, NAV or the statistical conclusions. No family look was used.

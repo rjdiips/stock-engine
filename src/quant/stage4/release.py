@@ -59,6 +59,7 @@ def admission(dry):
     if (
         not access["authorization"].strip()
         or not end < date.fromisoformat(access["authorized_on"]) <= today
+        or not re.fullmatch("[0-9a-f]{64}", access.get("sessions_sha256", ""))
         or access["complete_window_available"] is not True
     ):
         raise ValueError("Missing authorization or incomplete window")

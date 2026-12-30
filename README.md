@@ -17,6 +17,7 @@ English.
 - [x] **M3** — [Metrics, offline reports, NIFTY 50 TRI and estimated capital gains tax](docs/REPORTS.md)
 - [x] **M4** — [Historical universe and calendar](docs/UNIVERSE.md), [twelve development screens](docs/RESEARCH_LOG.md)
 - [x] **M5** — [Development walk-forward tests and significance](docs/REPORTS.md#m5-walk-forward-evaluation) · [Stage 4 registration sealed](docs/HOLDOUT.md) · [Development rehearsal](docs/STAGE4_RUNNER.md) | [Data vintage and release review](docs/STAGE4_RELEASE.md)
+- [x] **M5.1** — [Audit corrections and development replication](docs/M51.md)
 - [ ] **M6+** — Intraday, F&O shorting, paper trading, alt data (only if justified)
 
 ## Quick start
@@ -25,20 +26,15 @@ Requires [`uv`](https://docs.astral.sh/uv/); Python 3.12 is pinned in `.python-v
 
 ```powershell
 uv sync                    # create the environment and install dependencies
-uv run quant data sync     # download NSE data into data/ (gitignored, ~1 minute)
-uv run quant data check    # run 10 data-quality checks -> reports/data_quality.md
-uv run quant data info     # show what is stored
-uv run quant data tri      # verify and cache official NIFTY 50 total-return levels
-uv run quant backtest configs/experiments/m2_demo.toml  # static basket smoke test → runs/
-uv run pytest              # offline test suite (no network needed)
+uv run python -m quant.registration
+uv run pytest --deselect=tests/test_metrics.py::test_official_year
 ```
 
-The first sync pulls ~12 years of daily bars for the 50 NIFTY 50 stocks, two indices, corporate
-actions, and the last 20 official NSE bhavcopy files for cross-checking. `data/` and `reports/`
-are local and rebuildable; the test suite uses synthetic fixtures only.
-
-For M4, follow the [historical universe guide](docs/UNIVERSE.md). It builds a separate
-execution store from NSE archives. Existing M2 and M3 baskets keep their original calendar.
+While Stage 4 is sealed, use the [M5.1 development workflow](docs/M51.md).
+It requires the original local development inputs and does not download data.
+The excluded test reads a later-year reference. Ordinary commands against
+the shared market cache are blocked. Earlier milestone guides describe the
+original environment and should not be used to refresh data while sealed.
 
 ## Repository map
 

@@ -8,6 +8,12 @@ For a rehearsal with an archived vintage and simulated approval, follow the
 [data vintage and release workflow](STAGE4_RELEASE.md). The optional
 `--release-id` binds a development replay to the verified case before reservation.
 
+The [M5.1 supplement](M51.md) validates seven annual action files and checks
+the exact session set. It runs all six books through the development anchor in
+temporary storage before reservation. A mismatch stops the workflow there.
+After reservation the full runs repeat those checks and independently reconcile
+fees, FIFO basis, rights and settlement using the verified in-memory inputs.
+
 ## Rehearsal
 
 From the repository root with the original local development artifacts present, run
@@ -32,7 +38,7 @@ The rehearsal uses the last 2016 close as a surrogate anchor and January 2017
 through December 2021 as the five-year evaluation slice. It includes the first
 return once, with no reset, and uses a separate denominator for each book.
 The annual cash mix uses each strategy's preceding two calendar years of scored
-exposure. The first weight therefore uses available scored 2016 observations.
+exposure with daily costless rebalancing. The first weight therefore uses available scored 2016 observations.
 The six simulations are independent. There is no terminal liquidation.
 
 ## Evidence and failure handling
