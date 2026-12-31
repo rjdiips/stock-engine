@@ -21,9 +21,13 @@ EXCLUDED = [
 
 def main():
     with TemporaryDirectory() as temp:
-        root = Path(temp)
+        # Windows runners can supply an 8.3 alias for the user temp directory.
+        root = Path(temp).resolve(strict=True)
         copy_project(root, tests=True)
         env = os.environ | {
+            "TEMP": str(root.parent),
+            "TMP": str(root.parent),
+            "TMPDIR": str(root.parent),
             "PYTHONPATH": str(root / "src"),
             "PYTHONNOUSERSITE": "1",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
@@ -32,7 +36,13 @@ def main():
         for args in [
             [
                 "-c",
-                "from pathlib import Path; from quant.config import REPO_ROOT; assert REPO_ROOT == Path.cwd()",
+                (
+                    "from pathlib import Path\n"
+                    "from quant.config import REPO_ROOT\n"
+                    "cwd = Path.cwd().resolve(strict=True)\n"
+                    "if REPO_ROOT != cwd:\n"
+                    "    raise SystemExit(f'Imported {REPO_ROOT}, expected isolated copy at {cwd}')"
+                ),
             ],
             ["-m", "quant.cli", "readiness"],
             [
